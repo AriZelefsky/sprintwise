@@ -1,8 +1,30 @@
-# SprintWise routing engine — build plan
+# SprintWise routing engine: build plan
 
-Custom **McRAPTOR** search in the Java backend. GraphHopper owns pedestrian pathfinding, distance, geometry, and snapping. SprintWise applies the user's configured walk and sprint speeds to those paths. Custom GTFS indexing owns all transit rides. OTP is optional baseline/comparison only — not the search core.
+Custom RAPTOR search in the Java backend. GraphHopper owns pedestrian pathfinding, distance, geometry, and snapping. SprintWise applies the user's walk and sprint speeds to those paths. Custom GTFS indexing owns all transit rides. OTP is a **regression oracle in tests only**, not part of the product.
 
-Build incrementally. Each phase should compile, run, and pass its own checks before the next phase starts. Do not attempt the full stack in one pass.
+Build incrementally. Each phase must compile, run, and pass its own checks before the next phase starts. Do not attempt the full stack in one pass.
+
+*Plan revised 2026-11-26, after Phase 3 (door-to-door, time-only) was completed. The revision changes the sprint model, drops OTP from the product path, pulls reliability and live data forward, and adds a realism/performance phase before multi-criteria search. Reasons are given inline.*
+
+---
+
+## Where we are
+
+| Phase | Scope | Status |
+|---|---|---|
+| 0 | Frozen data snapshot, Java 25, OTP for comparison, golden queries | Done |
+| 1 | GTFS loading, validation, calendars, timetable index | Done |
+| 2 | Transit-only RAPTOR between exact stops | Done |
+| **3** | **Door-to-door, time-only: GraphHopper walks + station/cross-feed transfers** | **Done 2026-11-26**: all 10 NYC goldens route; none later than OTP |
+| 4 | Realism and performance hardening of time-only search | Next |
+| 5 | Multi-criteria McRAPTOR (several itineraries) | |
+| 6 | Sprint dimension in search (partial sprints) | |
+| 7 | Sprint payoff policy and no-sprint baseline from our own engine | |
+| 8 | Reliability margins and GTFS-Realtime | |
+| 9 | Product `/plan` API and minimal frontend | |
+| 10 | Operations: CI goldens, data refresh, deployment | |
+
+The current implementation is described file by file in `CURRENT-ARCHITECTURE.md`.
 
 ---
 
@@ -12,225 +34,161 @@ Build incrementally. Each phase should compile, run, and pass its own checks bef
 
 A multimodal trip planner that finds **Pareto-optimal** journeys under:
 
-- **Elapsed / arrival time** — when you reach the destination
-- **Sprint budget** — seconds of sprinting spent so far (capped per trip)
-- **Phase flag (`didWeJustWalk`)** — whether the last move was a walk (controls legal next moves)
+- **Arrival time**: when you reach the destination.
+- **Sprint seconds spent**: journey-wide and capped.
+- **Boardings**: implicit in RAPTOR rounds.
 
-Walk legs are computed with **GraphHopper** on `data/nyc-metro.osm.pbf`. Ride legs come from **GTFS** schedules (`data/gtfs/mta/`, `data/gtfs/lirr/`). The search graph’s **nodes** are GTFS stops plus synthetic `START` and `END` — not every OSM street corner.
+Walk legs are measured by **GraphHopper** on `data/nyc-metro.osm.pbf` and timed by SprintWise's speed model. Ride legs come from **GTFS** (`data/gtfs/mta/`, `data/gtfs/lirr/`). Search nodes are boardable GTFS stops plus the origin and destination; street vertices live inside GraphHopper.
 
-For the initial implementation, sprint budget is **journey-wide and non-rechargeable**. Sprint seconds spent on an access, transfer, or egress walk remain spent for the rest of the journey; riding and waiting do not restore them. Recharge/recovery may be considered in a later post-MVP phase after the simpler sprint model is correct and performant.
+For the first sprint version, the sprint budget is **journey-wide and non-rechargeable**: sprint seconds spent on an access, transfer, or egress walk stay spent for the rest of the journey. Recharge is post-MVP.
 
 ### Data snapshot policy
 
-The current OSM and GTFS files are a **fixed local snapshot** produced by the one-time data download. Do not rerun `scripts/download-data.sh` during normal development or silently replace these files: golden queries and regression results must continue to use this same snapshot. Deliberate static-data refreshes, GTFS-Realtime, and other live-data work are deferred until much later.
+The OSM and GTFS files are a **fixed local snapshot**. Do not rerun `scripts/download-data.sh` during normal development or silently replace these files: golden queries and regression results must keep using this snapshot. Derived caches built *from* the snapshot (`data/graph.obj` for OTP, `data/graphhopper-foot/` for GraphHopper) may be rebuilt at any time. A deliberate data refresh is a Phase 10 workflow with golden re-review.
 
 ### What we are not building
 
-- A fork of OpenTripPlanner as the search engine
-- A fork of otp-react-redux as the long-term UI
-- Street-level routing inside McRAPTOR rounds (GraphHopper is called for footpaths; results are cached)
+- A fork of OpenTripPlanner, or OTP inside the product request path.
+- A fork of otp-react-redux as the UI.
+- Street-level routing inside RAPTOR rounds. GraphHopper is called for footpaths, and transfer footpaths are precomputed at startup.
 
 ### Reference material (read, do not fork)
-
-Use these for **correctness patterns**, not copy-paste:
 
 | Source | Use for |
 |--------|---------|
 | [pyraptor](https://github.com/OTP/pyraptor) | RAPTOR round loop, marking, bags, journey backtrace |
-| [Cata-Dev/RAPTOR](https://github.com/Cata-Dev/RAPTOR) | McRAPTOR criteria / Pareto dominance structure |
-| McRAPTOR paper (Delling et al.) | Multi-criteria bags theory |
-| GraphHopper docs | Embedded foot routing, distance cache |
-| OTP (running locally) | Baseline itinerary structure + manual comparison |
+| [Cata-Dev/RAPTOR](https://github.com/Cata-Dev/RAPTOR) | McRAPTOR criteria and Pareto dominance structure |
+| McRAPTOR paper (Delling et al.) | Multi-criteria bags theory; rRAPTOR for departure windows |
+| GraphHopper docs | Embedded foot routing, custom models, shortest-path trees |
+| OTP (running locally) | Regression comparison on golden queries only |
 
 ---
 
 ## Architecture
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                         POST /plan                               │
-└────────────────────────────┬────────────────────────────────────┘
-                             │
-         ┌───────────────────┼───────────────────┐
-         ▼                   ▼                   ▼
-  ┌─────────────┐    ┌──────────────┐    ┌──────────────┐
-  │ OtpClient   │    │ McRaptor     │    │ SprintPolicy │
-  │ (optional)  │    │ Engine       │    │ (selection)  │
-  └──────┬──────┘    └──────┬───────┘    └──────────────┘
-         │                  │
-         │           ┌──────┴──────┐
-         │           ▼             ▼
-         │    ┌────────────┐ ┌────────────┐
-         │    │ Footpath   │ │ GtfsIndex  │
-         │    │ Service    │ │            │
-         │    │ (GraphHopper)│ │ (custom)   │
-         │    └──────┬─────┘ └──────┬─────┘
-         │           ▼              ▼
-         │    data/nyc-metro   data/gtfs/
-         │         .osm.pbf     mta/ lirr/
-         ▼
-  Baseline T₀: OTP itinerary with walks re-routed by GraphHopper
-               and timed by SprintWise's speed model
+                        POST /plan  (Phase 9; today POST /debug/plan)
+                                   |
+                            JourneyPlanner
+             origin/destination: coordinates, stops, or stations
+                 |                  |                    |
+       access walks (GH)     RAPTOR rounds        egress walks (GH)
+                 |          + RaptorTransferGraph        |
+                 |          (GTFS rules, in-station,     |
+                 |           street + cross-feed walks)  |
+                 +------------------+--------------------+
+                                    |
+                      journey reconstruction (ride + walk legs)
+                                    |
+              SprintPolicy (Phase 7): best-with-sprint vs best-without
+                                    |
+                      response: plan, no-sprint baseline, savings
+
+   Inputs:  data/gtfs/{mta,lirr}  ->  GtfsIndex -> RaptorNetwork
+            data/nyc-metro.osm.pbf ->  GraphHopper foot graph (data/graphhopper-foot)
+   Tests:   OTP 2.9 normalized results (otp-real-baseline.json) for comparison
 ```
 
 ### Single source of truth
 
 | Concern | Authority |
 |---------|-----------|
-| Pedestrian path, meters, geometry, and snapping | **GraphHopper** |
-| Walk and sprint duration on that path | **SprintWise speed model** (`vWalk`, `vSprint`) |
-| Ride times, trips, transfers (schedule) | **GTFS index** |
-| “Standard plan” skeleton | **OTP** (walk legs re-routed by GraphHopper and timed by SprintWise → `T₀`) |
-| Optimal sprint-aware plan | **McRAPTOR engine** |
+| Pedestrian path, meters, geometry, snapping | **GraphHopper** |
+| Walk and sprint duration on a path | **SprintWise speed model** (`vWalk`, `vSprint`) |
+| Ride times, trips, calendars | **GTFS index** |
+| Published transfer times | **GTFS `transfers.txt`**, converted to an equivalent distance at the reference speed |
+| "Standard plan" baseline `T₀` | **SprintWise engine with sprint disabled**, same speed and map (Phase 7) |
+| Optimal sprint-aware plan | **SprintWise engine** |
+| Regression comparison | OTP results stored in tests; never used at runtime |
 
-Never compare OTP walk meters or durations to SprintWise results directly. Re-route each OTP walk through GraphHopper, then calculate its normal-walk duration using the same `vWalk` used by SprintWise before treating it as a baseline.
+**Change from the original plan:** `T₀` was going to be an OTP itinerary with its walks re-routed and re-timed. The engine's own no-sprint optimum is a fairer baseline: same speed model, same map, same transfer rules, and no second server in production. The old Phase 5 ("OTP baseline with GraphHopper reprice") is dropped.
 
 ---
 
 ## Search model
 
-### Nodes
+### Implemented in Phase 3 (time-only)
 
-- `START` — user origin (coordinates, or resolved stop/station)
-- `END` — user destination
-- GTFS **stops** — board/alight points; one node per `stop_id` (or merged cluster later)
+**Labels.** Each boardable stop keeps two best arrivals, a vehicle arrival (`RIDE`) and an on-foot arrival (`ACCESS` or `TRANSFER`). This is the original plan's `didWeJustWalk` flag, made structural:
 
-Street graph vertices live **inside GraphHopper**, not in the McRAPTOR graph.
+- An `ACCESS` label (round 0) or a `TRANSFER` label just walked, so its next move must be a ride.
+- A `RIDE` label may take one transfer walk or one egress walk.
+- Walks never chain: no transfer after a transfer, and no egress walk straight after an access or transfer walk. An exact destination stop may be reached on foot after a ride.
+- Round *N* boards from labels improved in round *N−1*. One uninterrupted ride is one round, whatever its length.
+- Only strictly earlier arrivals create new states. Ties keep fewer boardings, then a deterministic order.
 
-### Edges (conceptual)
+**Transfer policy** (built once at startup by `TransferGraphBuilder`). For two different boardable stops:
 
-| Edge type | Source | Notes |
-|-----------|--------|-------|
-| Access walk | GraphHopper | `START` → stop, within `maxAccessMeters` |
-| Egress walk | GraphHopper | stop → `END`, within `maxEgressMeters` |
-| Transfer walk | GraphHopper and/or `transfers.txt` + hub overrides | After alighting; indoor hubs may need curated stop-pair times |
-| Ride | GTFS | Board trip at stop, alight at later stop on same trip |
+1. A GTFS rule naming those exact stops wins over one naming their parent stations. Type 2 (`min_transfer_time`) becomes an edge of `min_transfer_time × gtfsReferenceSpeed` meters, so it scales with the user's speed like any other walk. Type 1 (timed, stop-level) is a zero-length edge. Type 3 forbids the transfer. Type 0 adds no constraint.
+2. Platforms of one parent station with no rule: `defaultInStationTransferSeconds` (120 s) at the reference speed.
+3. Different stations within 500 m in a straight line, including MTA↔LIRR: a GraphHopper path of at most 800 m. Station pairs that already have any GTFS rule are not street-routed.
 
-### Label (state at a stop)
+**Same-stop reboarding** needs `defaultSameStopReboardSeconds` (60 s) at the reference speed, or the stop's own type-2 rule (LIRR Jamaica `102,102,300`). An MTA parent-level self rule (`101,101,180`) counts as a platform change, not a same-platform penalty. LIRR's 417 trip-to-trip timed transfers waive the slack for the named trip pair.
 
-Each label is a non-dominated point in criteria space:
+**Provisional realism constants** (to be replaced in Phase 4):
 
-```
-Label {
-  arrivalTime:      Instant or seconds since midnight
-  sprintUsedSec:    int      // cumulative sprint seconds spent
-  didWeJustWalk:    boolean  // phase flag
-  // backtrace pointers for journey reconstruction
-  parent, tripId, boardStop, ...
-}
-```
+- `stationEntryExitSeconds` (60 s) adds fixed, speed-independent time for stairs and fare control at each station end of a street walk: once for access and egress, twice for a street transfer between stations. It is skipped when the endpoint is the station itself.
+- `minimumTransferSeconds` (30 s) floors every change of vehicle except timed transfers, including the MTA's 0 s cross-platform rules.
 
-**Dominance:** compare labels only at the same stop and with the same `didWeJustWalk` state, because labels with different legal next moves are not interchangeable. Label A dominates B if A arrives no later and has used no more sprint, with at least one strict improvement. Dominated labels are discarded (McRAPTOR bag).
+**Access and egress.** Candidate stops lie within 1,000 m in a straight line. Each is routed by GraphHopper (path at most 1,600 m) and timed with the user's speed. Stops sharing one coordinate share one routed path. A walk-only itinerary is offered for endpoints up to 3 km apart. A stop or parent station can be used as an endpoint with no walk.
 
-**`didWeJustWalk` rules (core invariants):**
+**Display.** Access walks are shown leaving as late as still catches the first boarded trip. Waiting is the gap between legs.
 
-- After a **ride**, set `didWeJustWalk = false` → next move may be transfer walk or egress walk.
-- After a **walk**, set `didWeJustWalk = true` → next move must be a **ride** (no walk→walk without boarding).
-- Access walks from `START` seed stops with `didWeJustWalk = true` so the first expansion is transit.
-- Transfer walks after alighting set `didWeJustWalk = true` before boarding again.
+### Sprint model (Phase 6): revised
 
-**Sprint on walks:**
+The original plan offered each walk two branches, walk all of it or sprint all of it. That cannot express the product promise ("sprint for 60–90 seconds to catch it"), and it overstates sprint cost. **Replace it with minimum-sprint-to-catch:**
 
-- Each footpath expansion offers two branches where budget allows:
-  - **Normal walk:** `time = d / vWalk`, no sprint cost
-  - **Sprint:** `time = d / vSprint`, `sprintUsedSec += d / vSprint`, subject to the journey-wide budget cap
-- `sprintUsedSec` measures actual seconds spent sprinting, not seconds saved versus walking.
-- While **riding** or waiting: leave `sprintUsedSec` unchanged. There is no recharge in the initial model.
+- For a walk of `d` meters that starts at `t₀`, a candidate departure at `t_dep` gives the rider `T = t_dep − t₀ − buffer` seconds.
+- If `d / vWalk ≤ T`, no sprint is needed.
+- Otherwise the sprint seconds needed are `s = (d − T·vWalk) / (vSprint − vWalk)`. The departure is feasible only if `s ≤ T` (that is, `d ≤ T·vSprint`) and `sprintUsed + s ≤ budget`.
+- Labels become a Pareto bag over `(arrival, sprintUsed)` per stop, per round, per kind. A label dominates another if it arrives no later and has used no more sprint, with one strict improvement.
+- When boarding from an on-foot label, the router considers the trip the walk normally catches and, within budget, earlier trips reachable by partial sprint. Each produces a label with its own `sprintUsed`.
+- Riding and waiting never change `sprintUsed`. There is no recharge in this version.
+- Egress sprints never catch anything; they only shave arrival time linearly. They are computed, but Phase 7 normally suppresses them.
+- GTFS-derived transfer meters let sprint apply to published transfers. Some of `min_transfer_time` is stairs and crowds, so Phase 4 decides whether to cap sprint on GTFS-derived edges.
 
-**Sprint selection policy (product layer, not search core):**
+### Sprint payoff policy (Phase 7)
 
-After search, compare:
+- `bestNoSprint` is the best destination label with `sprintUsed == 0`. That label is also the baseline `T₀`.
+- `bestAny` is the best destination label overall.
+- Recommend the sprint plan only if `bestNoSprint.arrival − bestAny.arrival ≥ minSprintPayoff` (configurable, for example 5 minutes).
+- Strip any sprint segment that does not change which trip is boarded (a counterfactual replay without it).
+- Keep sprints that both shorten the walk *and* catch an earlier trip. The headline saving is the time gained beyond the walk speed-up itself.
 
-- `bestNoSprint` — best label at `END` with `sprintUsedSec == 0`
-- `bestAny` — best label at `END` overall
+### Tight ("hustle") connections (Phases 6–8): planned
 
-Recommend sprint plan only if `bestNoSprint.arrival − bestAny.arrival ≥ minSprintPayoff` (configurable, e.g. 5 minutes). Otherwise return the no-sprint plan. Optionally strip per-leg sprints that do not change which train is boarded. Or even strip ones that only save as much time as was saved from moving faster (ie if sprinter took 3 min to traverse distance and walker took 9, and the sprinter only saved those 6 min, then he did not gain much by spinting, and only keep sprints where you A) save the time of traversing the walked distance faster and ALSO get a better or much earlier train (like sprinter took 3 min, then got immediate train, walker took 9 and then had to wait 2 min for train, the spinting was worth 2 min beside the value of the sprint over walk itself)
+Today every non-timed change of vehicle needs at least `minimumTransferSeconds` (30 s), even a true cross-platform change where the next train is a few steps away (Queensboro Plaza N/W ↔ 7, which the MTA publishes as 0 s). That is safe but throws away exactly the kind of connection SprintWise exists to find. The plan:
 
-### RAPTOR rounds (sketch)
+- **Two thresholds instead of one floor.** A *comfortable* minimum (the current 30 s, recalibrated in Phase 4) and a lower *hustle* minimum, set by the physical move: cross-platform walking distance at sprint speed plus door time, for example 10 s. A connection between the two is allowed but tagged as a hustle connection. Below the hustle minimum it is impossible.
+- **Keep both options.** A hustle connection is a separate search state, like a partial sprint (Phase 6). The search keeps the hustle option and the comfortable one; neither dominates the other.
+- **Recommend it only when it pays (Phase 7).** Advise a hustle connection only if it saves at least the payoff threshold (typically a whole headway). Always show the fallback: "if you miss it, the next 7 is at 11:21."
+- **Warn the rider.** Response legs carry a flag and wording such as "Tight connection: cross the platform quickly."
+- **Risk-aware (Phase 8).** Advise a hustle connection only when live data (GTFS-Realtime) shows it is achievable, and say so plainly when it is a gamble.
+- **Know when it really is cross-platform.** Today SprintWise can only infer this from MTA 0 s rules (59 pairs) or a shared GTFS stop, and a shared stop ID is not proof: 7 Av covers more than one level. A curated list of cross-platform pairs, or OSM platform mapping, is needed before hustle advice ships.
 
-```
-Round 0 (access):
-  If start.type == COORDS:
-    For each stop within maxAccessMeters of START:
-      GH route START → stop (normal + optional sprint branches)
-      Add labels to stop bags
-  If start.type == STOP | STATION:
-    Seed label(s) at stop(s) at T₀, sprintUsed=0, didWeJustWalk=true
+### Reliability (Phase 8): new
 
-Round 1..maxRounds (transit + transfers):
-  For each marked stop with valid labels:
-    Scan trips serving stop (from GtfsIndex)
-    For each boardable trip:
-      Extend label along trip to each downstream stop (ride edges)
-    After ride extensions, for alighted stops:
-      Transfer walks to nearby stops (GH or transfer table)
-      Mark stops improved this round
+Sprint advice lives entirely in tight connections, which is where static schedules and the station model are least accurate. Before sprint advice reaches users:
 
-Egress (after rounds or integrated in final round):
-  From stops near END, GH walk to END (normal + sprint branches)
-
-Extract Pareto bag at END → apply SprintPolicy → return itinerary
-```
-
-**Pruning:** use McRAPTOR’s own best complete incumbent at `END`. Do **not** hard-prune against OTP `T₀` — OTP is one itinerary, not a global optimum.
-
----
-
-## OTP baseline pipeline (`T₀`)
-
-Used for UI comparison and trust, not search pruning.
-
-1. Call OTP plan API → get itinerary (sequence of walk + ride legs).
-2. For each **walk** leg: route the same endpoints through GraphHopper → replace distance/geometry, then compute duration as `distance / vWalk`.
-3. For each **ride** leg: prefer times from **our GTFS index** for the same trip; fall back to OTP duration if trip matching fails.
-4. Rebuild timeline from departure time → **`T₀`** (standard plan on our walk model).
-
-Return alongside McRAPTOR result: `{ sprintPlan, baseline T₀, savingsMinutes }`.
-
----
-
-## Start modes
-
-| Mode | Behavior |
-|------|----------|
-| `COORDS` | GraphHopper access bubble from origin to nearby stops (outdoor walks) |
-| `STOP` | Seed McRAPTOR directly at one stop; skip outdoor access |
-| `STATION` | Seed at all stops in a station cluster; use transfer table for within-station moves |
-
-GraphHopper does not model indoor Penn Station corridors well. For major hubs, maintain **curated stop-pair transfer times** (from `transfers.txt` + manual overrides) instead of outdoor GraphHopper detours.
-
----
-
-## Coordinate snapping
-
-Both GraphHopper and OTP snap lat/lon to their street graphs. This is expected.
-
-- **GraphHopper** snaps every routing query (user coords, stop coords).
-- **OTP** snaps at query time and links stops to graph vertices at build time.
-
-Implications:
-
-- Use GraphHopper for **all** pedestrian paths, distances, geometry, and snapping in the engine.
-- Use SprintWise's speed model for all walk and sprint durations on those paths.
-- Log GraphHopper snap distance; flag large values (> ~50 m) as suspicious.
-- Prefer explicit `STOP` / `STATION` start when the user is already at a platform.
-- Precompute or cache **stop link points** (GraphHopper snap of each stop) for consistent footpaths.
+- **Platform access buffer.** Walks end at a station's coordinate. Getting from the street to a platform (stairs, fare control) takes 30–120 s, about the size of a sprint's margin. Phase 4 models station entrances; Phase 8 adds per-station or per-mode buffers.
+- **Catch margin.** Never advise a sprint whose scheduled margin is under a configurable threshold.
+- **GTFS-Realtime.** MTA subway and LIRR trip updates apply live delays and cancellations at query time. This moves forward from the original "much later".
 
 ---
 
 ## Golden queries
 
-Before and after each phase, maintain the two fixed suites described in `docs/golden-queries.md`:
+Maintain the two suites in `docs/golden-queries.md`:
 
-- **Frozen NYC integration goldens** use the fixed OSM/GTFS snapshot and normalized OTP reference results. They prove realism and catch full-stack regressions without comparing irrelevant raw JSON fields.
-- **Synthetic exact-answer goldens** use a tiny GTFS fixture plus mocked footpaths. They force schedule and sprint cases that may not occur reliably in NYC and support exact assertions for trip IDs, arrival seconds, sprint usage, calendar behavior, and label dominance.
+- **Frozen NYC goldens.** Real MTA/LIRR/OSM. Each case is bracketed by two OTP 2.9 runs: never later than cautious OTP, and not much earlier than minimal OTP without a reviewed allowance. It must also match a reviewed SprintWise result. Run with `mvn verify -Preal-door-to-door`.
+- **Synthetic exact-answer goldens.** A tiny GTFS feed plus `mock-graphhopper-footpaths.csv`. They run in `mvn test`.
 
-Every phase ends by running these queries and recording:
+Every phase ends by running both and recording:
 
-- Does the engine return a plausible itinerary?
-- How does it compare to OTP (qualitatively)?
-- Any snap-distance warnings?
-- Do all synthetic cases enabled by this phase match their exact expected answers?
+- Does every case return a plausible itinerary?
+- Is it no later than cautious OTP, not much earlier than minimal OTP (or covered by a reviewed allowance), and does it match the reviewed SprintWise result?
+- Any snap warnings?
+- Do all synthetic cases enabled so far match exactly?
 
 ---
 
@@ -238,457 +196,186 @@ Every phase ends by running these queries and recording:
 
 Each phase: **goal → build → done when → explicitly defer**.
 
----
+### Phases 0–2: done
 
-### Phase 0 — Data and comparison baseline
+- **Phase 0.** A frozen OSM and GTFS snapshot, Java 25 everywhere, OTP 2.9 for comparison, the golden query suites, and synthetic fixtures.
+- **Phase 1.** Independent MTA and LIRR loading through OneBusAway into immutable SprintWise models. Validation with structured diagnostics, calendars, extended (`24:xx`+) times, DST, a binary-searched timetable index, and debug endpoints.
+- **Phase 2.** A composite RAPTOR network over both feeds, a service-aware pattern scanner, marked-stop rounds, journey reconstruction, and `POST /debug/raptor`.
 
-**Goal:** Confirm the fixed map/transit snapshot, align the entire Java toolchain on JDK 25, and get OTP running for manual checks.
+### Phase 3: door-to-door, time-only: done
 
-**Build:**
+**Goal:** real walks and real transfers, so every golden query routes end to end. No sprint yet.
 
-- Verify that the existing fixed snapshot contains `data/nyc-metro.osm.pbf` and the MTA/LIRR GTFS feeds; do **not** rerun `scripts/download-data.sh`
-- Use JDK 25 for the backend, Maven runtime, and OTP 2.9; `backend/pom.xml` and the repository `.java-version` pin Java 25, and the OTP scripts reject other Java majors
-- If `data/graph.obj` already exists, use `./scripts/start-otp.sh` directly; run `./scripts/run-otp.sh` only when the graph is absent or an intentional future data refresh requires rebuilding it
-- Start OTP at `http://localhost:8080` for manual baseline checks
-- Maintain `docs/golden-queries.md`, the normalized OTP baseline, and the synthetic GTFS/mock-footpath fixtures described there
+*Revised from the original Phase 3:* station transfers from `transfers.txt` moved here from the old Phase 8, because without them most golden queries cannot route at all.
 
-**Done when:**
+**Built:**
 
-- OTP returns sensible plans for all golden queries
-- Saved OTP JSON responses exist for regression comparison
-- Synthetic fixture integrity tests pass and define exact answers for later routing phases
-- The snapshot remains unchanged throughout subsequent phases
-- `java --version` and the Java runtime reported by `mvn --version` both report Java 25; the Maven compiler target is 25 and a basic backend Maven test/build succeeds
+- A startup fix: config paths bind as plain filesystem paths, so `mvn spring-boot:run` works with the documented `../data/...` defaults.
+- `transfers.txt` loaded and validated, including trip-specific timed transfers.
+- An embedded GraphHopper 11.1 foot graph (`GraphHopperFootpathRouter`, built in about 9 s the first time, then loaded from `data/graphhopper-foot/` in under 1 s) with a speed-independent path cache.
+- `RaptorTransferGraph`: GTFS rules, in-station defaults, and street transfers between stations within 500 m, including MTA↔LIRR. The frozen snapshot gives 3,990 edges (2,404 GraphHopper, 1,522 GTFS, 64 in-station default), built in about 0.2 s.
+- The router extended with access, egress, transfer walks, same-stop slack, and timed transfers. Called with no transfer graph, it still behaves exactly as Stage 2 did.
+- The pattern scanner switched to epoch-second integer arithmetic with cached calendars, for the same results (real-feed scanner tests unchanged).
+- `JourneyPlanner` plus `POST /debug/plan`, taking coordinates, stops, or parent stations, with a per-request walking speed.
 
-**Defer:** data refresh/live data, custom router, sprint, frontend
+- Golden bracketing, added after Phase 3. Each NYC case must be **never later than cautious OTP** (stock settings, zero tolerance), **not much earlier than minimal OTP** (no slack, reluctance, or board cost; reviewed per-case allowances with reasons), and must **match a reviewed SprintWise result**. Details are in `docs/golden-queries.md`.
+- Provisional realism settings: 60 s station entry/exit at each station end of a street walk, and a 30 s minimum on every non-timed change of vehicle.
 
----
+**Results (frozen snapshot, 1.33 m/s, no sprint, reviewed 2026-11-26):**
 
-### Phase 1 — GTFS index (Java)
+| Case | Cautious OTP | Minimal OTP | SprintWise | SprintWise route | Review |
+|---|---|---|---|---|---|
+| NYC-01 | 08:43:00 | 08:41:30 | 08:41:30 | 1 → 2 at 96 St | Equals minimal OTP |
+| NYC-02 | 08:54:00 | 08:54:00 | 08:46:00 | 7X → E (MTA 180 s at 74 St) | Zero spare seconds; OTP times that transfer at 267 s |
+| NYC-03 | 11:39:00 | 11:39:00 | 11:34:00 | Q → B → E → 7 | 60 s change at 7 Av (one GTFS stop for a multi-level station); OTP times Roosevelt Av → 74 St at 267 s |
+| NYC-04 | 11:47:12 | 11:26:12 | 11:22:00 | S → A → 3 (MTA 180 s at Fulton) | Investigated: OTP's 2 min slack stacks on the MTA's 180 s at Broad Channel (−21 min); OTP times Fulton at 377 s |
+| NYC-05 | 11:07:01 | 11:07:01 | 11:02:00 | A → Q (MTA 300 s Port Authority → Times Sq) | OTP times transfers into Times Sq R16 at 364 s |
+| NYC-06 | 00:43:00 | 00:43:00 | 00:43:00 | L | Exact |
+| NYC-07 | 08:26:00 | 08:26:00 | 08:26:00 | LIRR | Exact |
+| NYC-08 | 09:16:00 | 09:16:00 | 09:16:00 | LIRR | Exact |
+| NYC-09 | 14:53:00 | 14:53:00 | 14:53:00 | LIRR → LIRR | Exact; the 7 min Jamaica change clears the 300 s rule (no timed waiver needed) |
+| NYC-10 | 09:53:00 | 09:51:00 | 09:51:00 | LIRR → street walk at Penn → 3 | Equals minimal OTP |
 
-**Implementation status:** Stage/Phase 1, including Stage 1E independent MTA
-and LIRR loading, is implementation-complete. A closer human review remains
-recommended. A computerized Stage 1 review was performed; its remaining
-timetable-foundation findings (pickup/drop-off semantics, comprehensive
-stop-time validation, and feed-derived maximum-trip-span handling) have been
-resolved. Stage 2A was subsequently authorized and implemented without
-changing those Stage 1 guarantees.
+Each door-to-door query takes about 50–180 ms on a laptop. Server startup with both feeds and the GraphHopper graph is about 5 s.
 
-**Goal:** Load and index transit data; no routing yet.
+**Known gaps carried into Phase 4:**
 
-**Build:**
+- Station entry/exit (60 s) and the transfer floor (30 s) are provisional constants, not measured values.
+- SprintWise uses the MTA's published transfer times with zero spare seconds (NYC-02). A reliability margin on top is Phase 8 policy.
+- One GTFS stop ID can cover several platforms or levels (7 Av in NYC-03), and the 60 s same-stop change does not know that.
+- Walks end at station coordinates, not entrances.
+- Access and egress use one GraphHopper route per candidate coordinate rather than a one-to-many search.
+- There is no target pruning.
+- Only one itinerary is returned.
 
-- Package layout under `backend/src/main/java/.../`:
-  - `gtfs/` — shared loader for `data/gtfs/mta/` and `data/gtfs/lirr/`
-  - `model/` — `Stop`, `Route`, `Trip`, `StopTime`, `ServiceCalendar`
-  - `index/GtfsIndex` — structures below
-- Index:
-  - `stopsById`
-  - trips and departures serving each stop at a given time
-  - `stopTimesForTrip`
-  - active services for `LocalDate` / `LocalDateTime`
-- Stage 1E multi-feed boundary:
-  - Load MTA as namespace `mta` and LIRR as namespace `lirr` through the same
-    production loader.
-  - Keep one complete `GtfsFeed` and one independent `GtfsIndex` per feed in a
-    sorted, immutable `TransitFeedCatalog`; never merge the two feeds.
-  - Dispatch debug stop, trip, departure, and service inspection to the index
-    selected by the explicit feed namespace.
-  - Treat GTFS corruption independently: one unavailable feed retains its
-    structured diagnostic without preventing another feed from being queried.
-    Unknown and disabled feeds are 404; malformed requests are 400.
-  - Keep station correspondence, `transfers.txt`, cross-feed transfer edges,
-    and combined MTA-LIRR journey planning deferred to later routing phases.
-- Preserve each `trip_id` as one complete ordered run. For example, a train
-  serving five stops remains one `Trip` with five `StopTime` records; it is not
-  split into four adjacent-stop trips.
-- Preserve all four GTFS `pickup_type` and `drop_off_type` values in explicit
-  SprintWise enums. Blank values mean regular service. Only regular service
-  permits ordinary boarding/alighting; phone and driver-coordination values
-  remain distinct for future policy decisions.
-- Validate stop times before exposing a loaded timetable: every trip has at
-  least two stops; sequences are non-negative, unique, and strictly increasing;
-  both times are required at the first and last stops; an intermediate stop may
-  have both times or neither (no interpolation in Stage 1), but not just one;
-  departure cannot precede arrival; and known times cannot move backward.
-  GTFS times above `24:00` remain valid integer service-day offsets.
-- Derive the service-date search window from the largest arrival/departure
-  offset in the feed. For a query, inspect deterministic overlapping service
-  dates until an older date's maximum possible departure is before the query,
-  calendar-filter every date, and retain the existing noon-minus-twelve DST
-  policy. With `D` overlapping candidate service dates and `S` departures at a
-  stop, each candidate begins with `O(log S)` binary search followed by only the
-  schedule entries needed to collect results (plus skipped inactive entries).
-- Debug API:
-  - `GET /debug/stop/{id}`
-  - `GET /debug/departures?stopId=&at=`
-  - `GET /debug/trip/{id}`
-  - `GET /debug/services?feedId=&date=`
+### Phase 4: realism and performance hardening (time-only)
 
-**Done when:**
-
-- Next departures from a known stop match OTP or a GTFS viewer
-- Weekday vs weekend service filtering works
-
-**Stage 1 handoff:** Stage 2A consumes the full ordered trips and access
-semantics to build trip patterns and compact integer/array indexes. Stage 2B
-uses the retained Stage 1 calendar/time context to scan one requested pattern.
-RAPTOR labels, rounds, backtrace, GraphHopper, and sprint behavior remain
-deferred.
-
-**Suggested AI prompt:** *Implement GTFS loader + timetable index for MTA subway only. Add debug REST endpoints and tests for three known stop IDs.*
-
----
-
-### Phase 2 — Toy RAPTOR (ride-only, fixed stops)
-
-**Goal:** Correct round-based transit search on a tiny stop set.
-
-**Implementation status:** Stage/Phase 2 is implementation-complete, pending
-human review. Stages 2A through 2D2 now provide one immutable composite RAPTOR
-timetable, service-aware legal ride scanning, marked-stop earliest-arrival
-rounds, immutable journey reconstruction, and a thin debug HTTP boundary. The
-implemented scope remains exact-stop and transit-only; walking and physical
-transfer edges begin in Phase 3.
-
-**Stage 2A implementation status:** The immutable timetable foundation is
-implemented. One composite `RaptorNetwork` is derived from every available
-Stage 1 catalog entry; it uses one global compact index space while preserving
-authoritative `FeedScopedId` identities and references to each feed's Stage 1
-calendar/time context. It does not merge or mutate the source `GtfsFeed`
-objects and contains no routing labels, rounds, transfers, or endpoints.
-
-Stage 2A inherits rather than reimplements Stage 1 namespacing, complete-trip
-preservation, stop-time validation, pickup/drop-off values, extended times,
-calendars, timezones, and failure isolation.
-
-Trip-pattern key:
-
-- `routeId`
-- `directionId`
-- complete ordered `FeedScopedId` stop sequence
-- complete ordered pickup-type sequence
-- complete ordered drop-off-type sequence
-
-Route and direction remain in the key to preserve service/directional
-boundaries for future policy. Feed separation needs no extra rule: Stage 1
-already namespaced every route and stop ID. Pattern grouping shares structure
-only; each `trip_id` remains an individually indexed complete schedule.
-
-Trips in a structural pattern are sorted by first departure and stable trip ID.
-If a later trip overtakes an earlier one at any comparable known arrival or
-departure, deterministic greedy chain partitioning creates multiple
-non-overtaking timetable patterns. Both-missing intermediate times remain a
-private missing sentinel exposed as empty optional values; Stage 2A performs no
-interpolation.
-
-**Stage 2B implementation status:** Service-aware single-pattern ride scanning
-is implemented. `RaptorPatternScanner` accepts one compact pattern index, one
-compact boarding-stop index, and an explicit earliest-boarding `Instant`. It
-checks every matching boarding position and only the trips inside that pattern.
-Stage 1 supplies overlapping service dates, calendar exceptions, agency-
-timezone conversion, extended-time handling, and DST policy.
-
-Boarding requires ordinary pickup, a known departure, active service, and a
-departure no earlier than the query. Alighting requires a downstream position,
-ordinary drop-off, and a known arrival. Missing intermediate times and
-prohibited drop-off positions may be carried through without interpolation.
-For each downstream pattern position, the scanner returns at most one immutable
-`RaptorRide`, with deterministic preference by arrival instant, departure
-instant, trip ID, service date, alighting position, and boarding position. Each
-ride remains on one individual trip and retains the fields needed by later
-backtrace. No marked-stop processing, rounds, transfers, or endpoints were
-added.
-
-The scanner is correctness-first and scans only the selected pattern. With
-`B` matching boarding positions, `T` pattern trips, `D` overlapping service
-dates, and `L` stops, its worst case is `O(B*T*D*L)`; it caches calendar work
-within the call and adds no persistent per-position timetable duplication.
-
-**Stage 2C implementation status:** Transit-only, exact-stop earliest-arrival
-rounds are implemented. Round 0 seeds the origin at an explicit `Instant`;
-round N scans only patterns serving stops strictly improved in round N-1 and
-calls the Stage 2B scanner for every distinct pattern/boarding-stop/arrival
-state. One uninterrupted trip can propagate through all downstream stops in a
-single round. Boarding another trip consumes another round.
-
-Per-round labels are immutable improvement deltas produced with exactly that
-many boardings. The result also retains an immutable global best-label map,
-which represents earliest arrivals using at most the requested number of
-boardings. Dominance is time-only: only a strictly earlier stop arrival creates
-a new search state; equal arrivals use deterministic predecessor selection and
-are not expanded again. Labels retain the incoming ride and predecessor needed
-for Stage 2D1; the implemented reconstructor now consumes that chain without
-changing the Stage 2C search state.
-
-Stage 2C's temporary transfer policy is deliberately narrow: a subsequent trip
-may be boarded only at the exact same compact `FeedScopedId` stop, with zero
-additional transfer time, and a departure exactly equal to arrival is
-catchable. Parent stations, nearby platforms, `transfers.txt`, walking,
-station correspondence, and cross-feed transfer edges remain absent. Search
-stops when no round improves a stop or when the positive round cap is reached.
-
-**Stage 2D1 implementation status:** Immutable transit journey reconstruction
-is implemented. `RaptorJourneyReconstructor` follows the winning destination
-label's predecessor chain back to round zero, rejects malformed or cyclic
-chains, and reverses the collected rides into chronological order. Each
-predecessor ride becomes exactly one `RaptorTransitLeg`; a train ridden through
-five stops remains one leg, while boarding another trip creates another leg
-even when both trips belong to the same route.
-
-Each leg retains its exact trip, route, service, service date, boarding and
-alighting stop IDs and positions, GTFS service-day seconds, and resolved
-`Instant` values. Waiting between rides is the time gap between consecutive
-leg timestamps; no walk or synthetic wait leg is invented. A reachable
-origin-equals-destination result becomes a zero-leg journey, an unreachable
-result remains explicitly empty, and a journey retains its original immutable
-`RaptorSearchResult` for round/label diagnostics.
-
-**Stage 2D2 implementation status:** `POST /debug/raptor` exposes the completed
-search and reconstruction path through `RaptorRoutingService`. The service
-reuses the application-lifetime singleton `RaptorNetwork`; the controller only
-parses and validates the explicit namespaced stops, offset-bearing timestamp,
-and optional `maxRounds`, then maps the application result to stable JSON. It
-does not rebuild the network or contain timetable scanning, round, or
-reconstruction logic.
-
-`maxRounds` defaults to 4 and must be between 1 and 8. A valid unreachable
-query returns HTTP 200 with `reachable=false` and no legs. Unknown stops return
-404, malformed input returns 400, and a configured but unavailable feed keeps
-the existing structured 503 diagnostic. The response includes the origin,
-destination, requested departure `Instant`, reachability, optional arrival and
-winning round, boarded-trip count, attempted-round count, and one ordered leg
-per boarded trip. Internal label maps, predecessor chains, and round objects
-are deliberately not serialized.
-
-The Stage 2 audit confirms that feed namespaces, full trip identity, extended
-GTFS times, explicit feed timezones, immutability, and deterministic ordering
-remain intact from Stage 1 through the HTTP result. It also confirms that Stage
-2 added no walking, station correspondence, physical or cross-feed transfer
-edges, GraphHopper, sprint state, Pareto bags, OTP routing, frontend behavior,
-or Phase 3 work.
+**Goal:** make time-only answers trustworthy and fast *before* multiplying the label space with McRAPTOR and sprint. Every later phase inherits these numbers.
 
 **Build:**
 
-- Stage 2C exercises a small fixed-stop network with multiple useful patterns;
-  the reusable round core is not restricted to one corridor
-- Classic RAPTOR is implemented: mark stops → scan patterns → extend labels → repeat
-- Stage 2D1: journey backtrace → `(boardStop, tripId, alightStop, times)`
-- Stage 2D2: `POST /debug/raptor` with explicit namespaced stops, offset
-  timestamp, and optional bounded `maxRounds`
+- **More golden cases.** The bracketing and reviewed-result scheme exists for the original 10 cases. Add 10–20 more: transfer-heavy, weekend, late night, airport/AirTrain-adjacent, and Penn/Atlantic/Jamaica cross-feed trips. Generate their OTP bands with `scripts/otp-golden-references.py` and review each one, writing any allowance's reason down.
+- **Station entrances.** Snap access and egress to OSM `railway=subway_entrance` / `public_transport=entrance` nodes near each station instead of the station centroid. Assign each entrance to the stations it serves. Fall back to the centroid and log it.
+- **Policy calibration.** Replace the provisional constants with measured definitions: `stationEntryExitSeconds` (60 s, ideally per station or entrance and by depth), `minimumTransferSeconds` (30 s; to become the comfortable threshold, with a separate hustle minimum for verified cross-platform pairs), `defaultSameStopReboardSeconds` (60 s, which should know when one GTFS stop spans several platforms or levels), `defaultInStationTransferSeconds` (120 s), and the 500 m / 800 m street-transfer limits. Check them against MTA published times and the goldens. Decide whether sprint may shorten GTFS-derived transfer edges and station entry/exit, and by how much.
+- **Performance.**
+  - Target pruning (stop expanding labels that cannot beat the best destination arrival).
+  - Batch access and egress with a GraphHopper shortest-path tree (one Dijkstra per request).
+  - Measure p50/p95 over a fixed sample of 200 random origin–destination pairs. Write the budget down (proposal: p95 < 300 ms time-only) so Phases 5–6 can be held to it.
+- **Snap report.** Log at startup the station coordinates and entrances that snap more than 50 m from the walkable graph. Fix or override the worst.
 
-**Done when:**
+**Done when:** the enlarged golden suite passes all four checks, the latency budget is measured and met, the provisional constants have measured replacements, and every station walk starts or ends at an entrance or a logged fallback.
 
-- Synthetic one-, two-, and three-trip searches return one ordered leg per
-  boarded trip, including previous-service-date extended times
-- Frozen MTA and LIRR fixed-date queries produce the expected real trips and
-  times under the optional 2 GiB integration profile
-- The endpoint preserves explicit unreachable, zero-leg, validation, and feed-
-  failure contracts without exposing internal search state
+**Defer:** multiple itineraries, sprint.
 
-**Defer:** walks, GraphHopper, Pareto bags, sprint
+### Phase 5: multi-criteria McRAPTOR (time-only criteria)
 
----
-
-### Phase 3 — GraphHopper footpaths (time-only, door-to-door)
-
-**Goal:** Real OSM walks integrated; still no sprint.
+**Goal:** several meaningful itineraries rather than one earliest arrival.
 
 **Build:**
 
-- Embed GraphHopper on `data/nyc-metro.osm.pbf` (foot profile)
-- `FootpathService`: `(from, to) → meters, geometry, snap metadata`; in-memory path cache independent of user speed
-- `WalkTimeModel`: `(meters, vWalk) → seconds`
-- Wire into RAPTOR:
-  - Round 0: access from `START` coords to stops within `maxAccessMeters`
-  - Transfer walks after alight (GraphHopper between stop pairs within `maxTransferMeters`)
-  - Egress: stop → `END` coords
-- Single walk speed only (no sprint branches yet)
+- Replace the single best label per stop and kind with **bags** over `(arrival, boardings, walkSeconds)`. Earliest arrival stays a special case and must match Phase 4 exactly.
+- Optional range RAPTOR (rRAPTOR) over a departure window, for "leave at 08:05 or 08:12" choices.
+- Response: a small Pareto set, deduplicated by route sequence.
 
-**Done when:**
+**Done when:** golden queries return 2–4 distinct sensible itineraries, the earliest-arrival member equals Phase 4's answer, and latency stays within budget.
 
-- Door-to-door time-only trips are plausible on golden queries
-- Changing `vWalk` changes every access, transfer, and egress duration without changing GraphHopper's ownership of the pedestrian path
-- Snap distances logged; outliers flagged
+**Defer:** sprint.
 
-**Defer:** sprint, McRAPTOR bags, OTP reprice
+### Phase 6: sprint dimension in search
 
----
-
-### Phase 4 — Full-area McRAPTOR (time-only criteria)
-
-**Goal:** Pareto bags and scale to full NYC feeds.
+**Goal:** the minimum-sprint-to-catch model above.
 
 **Build:**
 
-- Replace single best label per stop with **bags**; criteria: `(arrivalTime, numTransfers)` or `(arrivalTime, totalWalkSec)`
-- Consume the composite `RaptorNetwork` derived from the independent MTA and
-  LIRR catalog entries; cross-feed station correspondence and transfer edges
-  must be designed explicitly rather than merging the source feeds
-- `maxRounds` / max transfers cap
-- Target prune on best complete arrival at `END`
+- Add `sprintUsedSec` to labels, and `vSprint` and `maxSprintSecondsPerTrip` to requests.
+- On boarding from on-foot labels, generate partial-sprint candidates for earlier departures within budget (formula above). Apply the same rule to access walks (from the origin) and transfer walks.
+- Pareto dominance over `(arrival, sprintUsed)` within each `(stop, round, kind)` bag, documented in code exactly as in this file.
+- Enable the synthetic sprint goldens (SYN-02, SYN-03, SYN-05 dominance) and add partial-sprint cases (for example, sprint 30 s of a 4-minute walk).
+- **Hustle connections.** Allow changes of vehicle between the hustle and comfortable minimums as separate tagged search states (see "Tight ('hustle') connections"). Add a synthetic case where a 10 s cross-platform change saves a whole headway.
 
-**Done when:**
+**Done when:** near-miss goldens find earlier trains with sprint that walking alone cannot; queries where sprint should not matter give equal best sprint and no-sprint arrivals; budget spent before a ride is never restored; and latency is within a separately stated sprint budget.
 
-- Multiple distinct itineraries on golden queries
-- Best time-only plan consistently reasonable vs OTP options 1–3
+**Defer:** recharge, payoff policy, UX.
 
-**Defer:** sprint dimension, OTP baseline service
+### Phase 7: sprint payoff policy and engine baseline
 
----
-
-### Phase 5 — OTP baseline with GraphHopper reprice (`T₀`)
-
-**Goal:** Trustworthy standard plan on our walk model.
+**Goal:** recommend sprints only when they really pay. Report the no-sprint plan as the baseline.
 
 **Build:**
 
-- `OtpClient` — call local OTP plan API
-- `BaselineService` — OTP itinerary → re-route walks on GraphHopper and time them with `vWalk` → reprice rides from GTFS → `T₀`
-- `POST /plan/baseline`
+- `bestNoSprint` (this is `T₀`) and `bestAny` from the same search.
+- Config: `minSprintPayoffMinutes`, `maxSprintSecondsPerTrip`.
+- A counterfactual replay that strips sprints which do not change the boarded trip.
+- Sprint segments of the form "sprint N s from X, starting at t".
+- Hustle-connection advice under the same payoff rule, with a rider warning and the fallback departure.
+- Response: `{ plan, baseline, savingsSeconds, sprintSegments[] }`.
 
-**Done when:**
+**Done when:** small savings (SYN-04: a 2-minute egress gain) give no sprint advice; catch-an-earlier-train cases do, with annotated segments; and the baseline is never later than the plan.
 
-- Every golden query with an OTP result has a repriced baseline
-- No OTP walk meters or durations are used in comparisons
+### Phase 8: reliability margins and live data
 
-**Defer:** using `T₀` as search prune; sprint
-
----
-
-### Phase 6 — Sprint dimension in search
-
-**Goal:** Full label tuple and sprint branches on footpaths.
+**Goal:** sprint advice that holds up in the real system.
 
 **Build:**
 
-- Extend label: `sprintUsedSec`, `didWeJustWalk`
-- Document dominance rules in code comments matching this file
-- Footpath expansion: normal + sprint branches subject to budget
-- Preserve `sprintUsedSec` unchanged across ride and wait edges; no recharge
-- Enforce walk→ride→walk invariants via `didWeJustWalk`
+- Per-station or per-mode platform access buffers, and a minimum catch margin for sprint advice.
+- Risk gating for hustle connections: advise them only when real-time data shows they are achievable, with explicit "may not make it" wording otherwise.
+- GTFS-Realtime trip updates for MTA subway and LIRR. Delays and cancellations are applied to an overlay on the immutable timetable, keeping the snapshot for tests and goldens.
+- A replay harness: record real-time snapshots and assert advice stays sane under them.
 
-**Done when:**
+**Done when:** sprint advice is suppressed below the margin, live delays change answers where they should, and every golden runs both with and without real time.
 
-- Near-miss golden queries find earlier trains with sprint that walk-only cannot
-- Queries where sprint should not matter: best sprint label ≈ best no-sprint label
-- A test that rides transit between two walks confirms that previously spent sprint budget is not restored
+### Phase 9: product API and minimal frontend
 
-**Defer:** sprint recharge/recovery, sprint payoff policy, per-leg UX
-
-**Suggested AI prompt:** *Add the non-rechargeable sprint criterion to existing McRAPTOR. Spec: [paste label rules from this doc]. Sprint usage is actual seconds spent sprinting and remains spent across rides and waits. Do not add recovery/recharge or change payoff selection yet.*
-
----
-
-### Phase 7 — Sprint payoff policy
-
-**Goal:** Only recommend sprint when it meaningfully improves total trip time.
+**Goal:** an end-to-end demo.
 
 **Build:**
 
-- Track `bestNoSprint` and `bestAny` at `END`
-- Config: `minSprintPayoffMinutes`, `maxSprintSecondsPerTrip`
-- Selection logic (see Search model above)
-- Optional: per-leg counterfactual replay to drop sprints that do not change boarded trips
-- `POST /plan` returns `{ plan, baseline, savingsMinutes, sprintSegments[] }`
+- `POST /plan` with a stable versioned contract: origin, destination, `departAt`, `walkSpeed`, sprint preferences. The `/debug/*` endpoints remain for inspection.
+- A minimal frontend: pin or search, a results list, sprint badges, the baseline comparison, and a map with GraphHopper geometries (`includeGeometry` already exists on `/debug/plan`).
+- Geocoding through an external service is a privacy decision. Do not send user locations anywhere without an explicit choice.
 
-**Done when:**
+**Done when:** golden queries run from the browser, with SprintWise and the baseline side by side.
 
-- Small savings (e.g. 2 min on a long walk, same train) → no sprint advice
-- Catch-earlier-train scenarios → sprint advice with annotated segments
-
-**Defer:** start modes, station transfer overrides
-
----
-
-### Phase 8 — Start modes and hub transfers
-
-**Goal:** Correct behavior when origin is already a station; sane indoor transfers.
+### Phase 10: operations
 
 **Build:**
 
-- Request model: `start: { type: COORDS | STOP | STATION, ... }`
-- Seed logic per mode (see Start modes above)
-- Load `transfers.txt`; YAML overrides for Penn, Atlantic Av, Times Sq, etc.
-- Within-station legs prefer transfer table; outdoor legs use GraphHopper
-
-**Done when:**
-
-- Start at LIRR Penn → no spurious outdoor walk to Penn
-- Cross-line transfer at complex hubs uses realistic times
-
----
-
-### Phase 9 — API and minimal frontend
-
-**Goal:** End-to-end demo without forking otp-react-redux.
-
-**Build:**
-
-- `POST /plan` — full request: origin, destination, departAt, walkSpeed, sprint prefs
-- Minimal frontend: geocode/pin, results list, sprint badges, baseline comparison
-- Optional map polyline from GraphHopper geometries
-
-**Done when:**
-
-- Golden queries runnable from browser
-- Side-by-side SprintWise vs baseline `T₀`
-
----
-
-### Phase 10 — Hardening
-
-**Goal:** Performance, regression safety, observability.
-
-**Build:**
-
-- Precompute/cache GH stop-pair footpaths for eligible transfer pairs
-- Expand golden query suite; automated regression tests
-- Structured logging: rounds, bag sizes, snap distances, phase timings
-- Much later: deliberate static-data refreshes, GTFS-RT, sprint recharge/recovery, user prefs sync, auth
-
-**Done when:**
-
-- CI runs routing regression on golden queries
-- P95 latency acceptable for interactive use (define target when measured)
+- CI runs the synthetic suite on every push. The NYC goldens run on a cached GraphHopper graph artifact.
+- Structured logging: rounds, bag sizes, snap warnings, phase timings.
+- A deliberate data refresh workflow: download → rebuild caches → rerun goldens → review diffs → bump the snapshot version.
+- Deployment sizing (measure heap with both feeds plus GraphHopper; the current tests use 8 GB to be safe).
+- **Coverage expansion.** MTA buses are not in the snapshot. The README promises bus stops, and bus feeds are roughly 10× the subway's stop-time volume, so treat them as a performance project with their own goldens.
 
 ---
 
 ## Phase dependency graph
 
 ```
-Phase 0 (data + OTP + golden queries)
-    │
-    ▼
-Phase 1 (GTFS index)
-    │
-    ▼
-Phase 2 (toy RAPTOR, rides only)
-    │
-    ▼
-Phase 3 (GraphHopper walks, time-only)
-    │
-    ▼
-Phase 4 (full McRAPTOR, time-only)
-    │
-    ├──────────────────┐
-    ▼                  ▼
-Phase 5 (OTP→GH T₀)   Phase 6 (sprint in search)
-                           │
-                           ▼
-                      Phase 7 (sprint payoff policy)
-                           │
-                           ▼
-                      Phase 8 (start modes + hub transfers)
-                           │
-                           ▼
-                      Phase 9 (API + frontend)
-                           │
-                           ▼
-                      Phase 10 (hardening)
+Phase 0-3 (done: data, GTFS index, RAPTOR, door-to-door time-only)
+    |
+    v
+Phase 4 (realism + performance, reviewed goldens)
+    |
+    v
+Phase 5 (McRAPTOR bags, time-only criteria)
+    |
+    v
+Phase 6 (partial-sprint criterion)
+    |
+    v
+Phase 7 (payoff policy + engine baseline T0)
+    |
+    +-------------------------+
+    v                         v
+Phase 8 (reliability + RT)   Phase 9 (API + frontend; may start once 7 lands)
+    |                         |
+    +------------+------------+
+                 v
+          Phase 10 (operations, coverage)
 ```
 
-Phases 5 and 6 can run in parallel once Phase 4 is done.
+User-facing sprint advice ships only after Phase 8.
 
 ---
 
@@ -696,43 +383,57 @@ Phases 5 and 6 can run in parallel once Phase 4 is done.
 
 **Do:**
 
-- One phase per session; paste the phase section from this doc as the spec
-- Require debug endpoints and tests before closing a phase
-- Point AI at pyraptor for round-loop structure in Phases 2–4 only
-- Keep golden query IDs stable across phases
+- One phase per session; paste the phase section from this doc as the spec.
+- Require tests and debug endpoints before closing a phase.
+- Keep golden query IDs stable, and review every golden diff explicitly.
+- Run the real-data profiles (`mvn verify -P<profile>`) for any change that touches scanning or routing.
 
-**Don’t:**
+**Don't:**
 
-- Ask for the full router, frontend, and OTP integration in one shot
-- Use OTP walk times inside McRAPTOR
-- Hard-prune search against OTP `T₀`
-- Add sprint before time-only routing matches OTP qualitatively on golden queries
+- Ask for the full router, frontend, and live data in one shot.
+- Use OTP walk times or OTP itineraries at runtime.
+- Prune the search against any external baseline.
+- Add sprint before Phase 4's reviewed time-only goldens pass both ways.
 
-**Example session opener (Phase 3):**
+**Example session opener (Phase 4):**
 
-> Implement Phase 3 from `docs/ROUTING-PLAN.md`: GraphHopper foot routing on `data/nyc-metro.osm.pbf`, integrate with existing toy RAPTOR for access, transfer, and egress. Single walk speed. Add cache, snap-distance logging, and tests. No sprint.
+> Implement Phase 4 from `docs/ROUTING-PLAN.md`: add reviewed SprintWise expectations for the NYC goldens (asserted both ways), snap station access to OSM entrances, add target pruning and a GraphHopper shortest-path-tree access search, and measure p50/p95 over 200 sampled OD pairs. No McRAPTOR, no sprint.
 
 ---
 
-## Configuration knobs (collect over time)
+## Configuration knobs
 
-| Key | Purpose |
-|-----|---------|
-| `maxAccessMeters` / `maxEgressMeters` | Limit access/egress footpath bubble |
-| `maxTransferMeters` | Limit transfer walk candidates |
-| `maxRounds` / `maxTransfers` | Cap RAPTOR depth |
-| `vWalk` / `vSprint` | User walk speeds (m/s) |
-| `maxSprintSecondsPerTrip` | Sprint budget cap |
-| `minSprintPayoffMinutes` | Minimum total trip savings to recommend sprint |
-| `maxSnapDistanceMeters` | Warn/reject bad snaps |
+Implemented ones are under `sprintwise.walking.*` in `application.yml` / `WalkingProperties`.
+
+| Key | Default | Status | Purpose |
+|-----|---------|--------|---------|
+| `enabled` | `true` | Implemented | Load GraphHopper; when off, coordinate requests return 503 |
+| `osmPath` / `graphCachePath` | `../data/nyc-metro.osm.pbf` / `../data/graphhopper-foot` | Implemented | Frozen OSM input and derived graph cache |
+| `defaultSpeedMetersPerSecond` | 1.33 | Implemented | Default `vWalk`; per-request override |
+| `maxAccessMeters` / `maxAccessPathMeters` | 1000 / 1600 | Implemented | Access candidates (straight line) and routed limit |
+| `maxEgressMeters` / `maxEgressPathMeters` | 1000 / 1600 | Implemented | Egress candidates and routed limit |
+| `maxTransferMeters` / `maxTransferPathMeters` | 500 / 800 | Implemented | Street-transfer station pairs |
+| `maxDirectWalkMeters` | 3000 | Implemented | Offer a walk-only itinerary |
+| `gtfsReferenceSpeedMetersPerSecond` | 1.33 | Implemented | Converts GTFS transfer seconds to meters |
+| `defaultInStationTransferSeconds` | 120 | Implemented | Platform change with no GTFS rule |
+| `defaultSameStopReboardSeconds` | 60 | Implemented | Same-platform reboarding with no GTFS rule |
+| `stationEntryExitSeconds` | 60 | Implemented, provisional | Stairs and fare control at each station end of a street walk |
+| `minimumTransferSeconds` | 30 | Implemented, provisional | Floor on every non-timed change of vehicle (becomes the comfortable threshold) |
+| `hustleTransferSeconds` | | Phase 6–8 | Lower minimum for verified cross-platform changes, advised with a rider warning |
+| `snapWarningMeters` | 50 | Implemented | Snap-distance warnings |
+| `maxRounds` | 4 (`/debug/raptor`), 6 (`/debug/plan`), max 8 | Implemented | Boarding cap |
+| `vSprint` / `maxSprintSecondsPerTrip` | | Phase 6 | Sprint speed and budget |
+| `minSprintPayoffMinutes` | | Phase 7 | Minimum saving to recommend a sprint |
+| `platformAccessBufferSeconds` / `minCatchMarginSeconds` | | Phase 8 | Reliability margins |
 
 ---
 
 ## Success criteria (project-level)
 
-- User sets walk speed; GraphHopper supplies every pedestrian path and SprintWise applies that speed to every walk leg.
-- Engine finds trips where brief sprint catches a materially earlier train.
-- Sprint budget is measured in actual sprint seconds and never recharges during a journey.
-- Sprint advice is suppressed when total savings are below `minSprintPayoffMinutes`.
-- Baseline `T₀` shows what a standard walk-everywhere plan looks like on the same map model.
+- A user sets a walk speed; GraphHopper supplies every pedestrian path and SprintWise applies that speed to every walk, including published transfers. *(Done for walking.)*
+- Every golden query routes door to door with a reviewed, plausible itinerary. *(Routes today; reviewed expectations come in Phase 4.)*
+- The engine finds trips where a short, **partial** sprint catches a materially earlier train.
+- Sprint budget is measured in real sprint seconds and never recharges within a journey.
+- Sprint advice is suppressed when savings are below `minSprintPayoffMinutes` or the catch margin is unsafe.
+- The baseline `T₀` is the engine's own no-sprint plan on the same map, speed, and transfer rules.
 - Golden queries pass regression after every phase merge.

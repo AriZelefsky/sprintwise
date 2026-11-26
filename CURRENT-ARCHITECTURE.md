@@ -1,11 +1,11 @@
-# SprintWise current architecture (Stage 2 complete: transit-only exact-stop routing)
+# SprintWise current architecture (Phase 3 complete: door-to-door, time-only routing)
 
 (Reminder to hit command shift v to view in markdown view)
 
-This document explains the repository as it exists after Stage 2D2. It is meant
+This document explains the repository as it exists after Phase 3 (door-to-door, time-only routing with walking and transfers). Stage 1 and Stage 2 sections below remain accurate for the layers they describe. It is meant
 to let my incoming partner @ Zach Rosenberg gain a thorough and deep understanding of the project as it stands.
 
-Last checked against the working tree: 2026-08-18.
+Last checked against the working tree: 2026-11-26.
 
 ## Transit vocabulary: stop, route, trip, and stop time
 
@@ -138,50 +138,49 @@ not from the Route record alone.
 
 ## The most important fact
 
-SprintWise can now find a time-only transit path between exact GTFS stops and
-reconstruct it as ordered transit legs. `POST /debug/raptor` exposes that path
-for inspection. It still does **not** include walking or physical transfers.
+SprintWise can now plan a **door-to-door, time-only** journey: walk from a
+coordinate (or start at a stop or station), ride MTA subway and LIRR trips,
+walk between platforms, stations, and feeds, and walk to the destination. It
+finds the earliest arrival for a user-chosen walking speed. `POST /debug/plan`
+exposes it, and `POST /debug/raptor` still answers exact-stop queries, now
+including transfer walks. There is **no sprinting yet**, and only one
+itinerary (the earliest arrival) is returned.
 
-The completed Stage 1 and Stages 2A through 2D2 backend can:
+What the backend can do:
 
-- Read independently configured MTA and LIRR static GTFS feeds.
-- Convert parser-owned objects into immutable SprintWise-owned records.
-- Validate stops, routes, trips, stop times, calendars, references, timezones,
-  and pickup/drop-off values.
-- Build an immutable in-memory timetable index.
-- Derive one immutable composite `RaptorNetwork` containing compact MTA and
-  LIRR stop/trip indexes and trip patterns.
-- Given one pattern, one boarding stop, and one explicit `Instant`, select
-  active catchable trip occurrences and return the earliest legal ride to each
-  downstream pattern position.
-- Starting from one exact feed-scoped stop, run deterministic marked-stop
-  rounds and find the earliest destination arrival using at most a positive
-  number of boarded trips.
-- Follow the winning predecessor chain and expose one immutable transit leg per
-  boarded trip, in chronological order, while retaining the underlying search
-  result for diagnostics.
-- Accept namespaced exact-stop routing requests at `POST /debug/raptor` with an
-  explicit offset timestamp and return a stable, user-readable JSON journey.
-- Change trips at the exact same stop with the temporary Stage 2C zero-slack
-  policy; a departure equal to the prior arrival is catchable.
-- Resolve active services and departures, including `24:xx`, `49:xx`, and DST.
-- Expose read-only debug HTTP endpoints for inspecting that data.
+- Everything Stage 1 and Stage 2 could: independent, validated, immutable
+  MTA and LIRR timetables; a composite RAPTOR network; service-aware pattern
+  scanning; marked-stop rounds; journey reconstruction.
+- Load and validate `transfers.txt` (stop-level and trip-specific rules).
+- Load an embedded GraphHopper 11.1 foot graph built from the frozen OSM extract
+  (`data/graphhopper-foot/`, about 9 s to build the first time, under 1 s to
+  load afterwards).
+- Build one immutable `RaptorTransferGraph` at startup: GTFS transfer rules
+  converted to equivalent walking meters, default in-station platform changes,
+  and GraphHopper street walks between stations up to 500 m apart, including
+  MTA↔LIRR. The frozen snapshot gives 3,990 edges in about 0.2 s.
+- Same-stop reboarding slack (60 s by default; LIRR Jamaica's published 300 s)
+  and LIRR's 417 trip-to-trip timed transfers, which waive that slack.
+- Access and egress walks routed by GraphHopper to and from nearby stops, plus a
+  walk-only alternative for nearby endpoints.
+- Time every walk with the request's walking speed (default 1.33 m/s); the
+  stored paths do not depend on speed.
+- Start or end at a coordinate, a boardable stop, or a parent station (expanded
+  to its platforms).
+- Start with `mvn spring-boot:run` using the documented relative `../data/...`
+  defaults (Spring previously failed to bind those paths).
 
 It cannot yet:
 
-- Transfer between different platform/parent/nearby stops.
-- Connect an MTA stop to an LIRR stop or plan a journey across feeds.
-- Use `transfers.txt`, shapes, OSM, GraphHopper, or the OTP graph in its own
-  backend search.
-- Perform access, transfer, or egress walking.
-- Apply walking speed, sprinting, dominance, or recharge rules.
-- Consume GTFS-Realtime.
-- Persist the timetable in a database or reload it while the process runs.
+- Sprint, or compare sprinting with not sprinting.
+- Return several alternative itineraries (McRAPTOR bags).
+- Model station entrances: walks end at a station's GTFS coordinate.
+- Use GTFS-Realtime, or persist and reload anything while running.
+- Serve a product API or frontend; `/debug/*` endpoints only.
 
-The root `README.md` describes parts of the intended finished product, including
-a custom routing algorithm and live data. Those statements are aspirational;
-they do not describe the current Stage 1/Stage 2 implementation. For the planned build
-sequence, use `docs/ROUTING-PLAN.md`.
+The root `README.md` describes parts of the intended finished product. Those
+statements are aspirational; the revised build sequence is in
+`docs/ROUTING-PLAN.md`.
 
 ## Architecture at a glance
 
@@ -244,6 +243,29 @@ There is no database in this flow. The final state of successfully loaded data
 is Java objects in the backend JVM's heap. They live until the process exits.
 A restart parses and indexes the static files again.
 
+### Phase 3 additions at a glance
+
+```text
+data/nyc-metro.osm.pbf
+      |
+GraphHopperFootpathRouter  (foot custom model; graph cached in data/graphhopper-foot)
+      |
+CachingFootpathRouter      (speed-independent paths keyed by coordinates)
+      |
+WalkingNetwork  ---- unavailable? coordinate requests -> 503 walking_unavailable
+      |
+      +-------------------------------+
+      |                               |
+TransferGraphBuilder              JourneyPlanner  <---- POST /debug/plan
+  GTFS transfers.txt rules          coordinate/stop/station endpoints
+  in-station defaults               access + egress walks (parallel GH routes)
+  street + cross-feed walks         walk-only alternative
+      |                               |
+RaptorTransferGraph  ------------>  RaptorRoundRouter (access, rides, transfer walks, egress)
+                                      |
+                                    RaptorJourneyReconstructor -> ride + walk legs
+```
+
 ## Startup lifecycle
 
 1. `SprintWiseApplication.main` starts Spring Boot and scans packages below
@@ -258,6 +280,9 @@ A restart parses and indexes the static files again.
    - `SPRINTWISE_MTA_GTFS_ENABLED`
    - `SPRINTWISE_LIRR_GTFS_PATH`
    - `SPRINTWISE_LIRR_GTFS_ENABLED`
+   - `SPRINTWISE_WALKING_ENABLED`
+   - `SPRINTWISE_OSM_PATH`
+   - `SPRINTWISE_GRAPH_CACHE_PATH`
 4. Spring binds the GTFS values into `GtfsProperties`.
 5. `TransitConfiguration` constructs a `OneBusAwayGtfsLoader` behind the
    SprintWise `GtfsLoader` interface.
@@ -272,14 +297,25 @@ A restart parses and indexes the static files again.
    feed/index contexts and derives compact global stop/trip IDs, patterns, and
    stop-to-pattern arrays. Failed entries are listed as unavailable and remain
    owned by the catalog with their original diagnostic.
-10. Spring constructs one `RaptorRoutingService` around that same singleton
-    network, plus one router and journey reconstructor. Requests reuse all of
-    them; no request rebuilds the network or reparses a feed.
-11. A structured `GtfsLoadException` affects only that feed. Its entry retains
+10. `FilesystemPathConverter` binds every configured path as a plain
+    filesystem path relative to the working directory. Without it, Spring's
+    servlet-resource conversion rejected `../data/...` and startup failed.
+11. Spring constructs one `WalkingNetwork`. If `sprintwise.walking.enabled` is
+    true, it loads the GraphHopper foot graph from `graph-cache-path`, or imports
+    it from `osm-path` the first time. A missing or broken OSM graph is logged
+    and leaves walking unavailable; startup continues.
+12. Spring constructs one `RaptorTransferGraph` with `TransferGraphBuilder`,
+    from the network's GTFS transfer rules and, if walking is available,
+    GraphHopper street walks between nearby stations.
+13. Spring constructs one `RaptorRoutingService` (exact stops) and one
+    `JourneyPlanner` (door to door) around the same network and transfer graph.
+    Requests reuse all of them; no request rebuilds the network, the transfer
+    graph, or the GraphHopper graph.
+14. A structured `GtfsLoadException` affects only that feed. Its entry retains
    one `FeedUnavailableException`, so requests for it return HTTP 503 while
    other entries remain usable. Unexpected programming/configuration failures
    still abort startup instead of being mislabeled as bad feed data.
-12. Disabled feeds do not enter the catalog and have the same 404 contract as
+15. Disabled feeds do not enter the catalog and have the same 404 contract as
     unknown feed namespaces.
 
 This is eager startup loading, but it is deliberately failure-tolerant at the
@@ -649,6 +685,10 @@ between child platforms, parent stations, nearby stops, or corresponding MTA
 and LIRR stations. `transfers.txt`, walking, GraphHopper, and station
 correspondence are not consulted.
 
+*Phase 3 update:* this rule now applies only when the router is built with
+`RaptorTransferGraph.none(...)`, as the Stage 2 tests do. The application uses
+the Phase 3 transfer graph (see "Phase 3: door-to-door, time-only routing").
+
 If round N-1 improved `M` stops, and those stops collectively expose `S`
 distinct `(pattern, boarding stop, arrival)` scan states, the round performs
 `S` Stage 2B scans plus candidate-label comparisons. The expensive work inside
@@ -822,6 +862,107 @@ station matching, transfer path, or destination egress is implied.
 | Scope boundary | No walking, physical/cross-feed transfer edge, GraphHopper, sprint state, Pareto bag, OTP routing, or frontend work was added |
 
 This is implementation completion, not a claim of completed human review.
+
+## Phase 3: door-to-door, time-only routing
+
+### Transfer rules (`TransferGraphBuilder`)
+
+For two different boardable stops, in precedence order:
+
+1. A GTFS rule naming those exact stops beats a rule naming their parent
+   stations. `transfer_type=2` becomes an edge of `min_transfer_time × 1.33 m/s`
+   meters (the GTFS reference speed), so it is retimed with the user's speed like
+   any walk. Type 1 (stop-level) is a 0 m edge. Type 3 forbids the pair, even if
+   a street walk would exist. Type 0 adds no constraint.
+2. Platforms of one parent station with no rule: the footpath router's path if
+   it reports more than 1 m (GraphHopper cannot see inside stations), else the
+   120 s default at the reference speed.
+3. Different stations within 500 m in a straight line, with no GTFS rule
+   between them (in either direction): a GraphHopper path between station
+   coordinates of at most 800 m, added in both directions for every platform pair.
+
+Two provisional constants (`WalkingProperties`, to be replaced in Phase 4) add
+realism:
+
+- `stationEntryExitSeconds` (60 s) is fixed, speed-independent time for stairs
+  and fare control. It is stored as `Footpath.fixedSeconds`: twice on street
+  transfers between stations, and once on access and egress walks (skipped when
+  the endpoint is the station itself, a routed walk under 1 m).
+- `minimumTransferSeconds` (30 s) is a floor the router applies to every change
+  of vehicle except timed transfers, including the MTA's 0 s rules.
+
+Same-stop reboarding needs 60 s at the reference speed, unless a type-2 rule
+names that exact stop (LIRR Jamaica `102,102,300`). An MTA parent-level self
+rule such as `101,101,180` counts as the time to change platforms, not as a
+same-platform penalty. Trip-specific type-1 rules at one stop (417 at LIRR
+Jamaica and other hubs) let a named connection board with no slack. Other
+trip-specific and route-qualified rules are ignored and counted in the logs.
+
+### Search semantics (`RaptorRoundRouter`)
+
+- Each stop keeps a best vehicle arrival (`RIDE`) and a best on-foot arrival
+  (`ACCESS`/`TRANSFER`). `RaptorLabel.justWalked()` is the plan's
+  `didWeJustWalk` flag.
+- Round *N* boards from labels improved in round *N−1*. On-foot labels board
+  immediately; vehicle labels board after the stop's reboarding slack, or
+  immediately onto a timed-transfer trip.
+- After round *N*'s rides, each improved vehicle arrival may take **one**
+  transfer edge. Walks never chain. An egress walk follows only a ride; an exact
+  destination stop may be reached on foot after a ride.
+- Strictly earlier arrivals only. Ties keep fewer boardings, then a fixed order.
+- `new RaptorRoundRouter(network)` uses `RaptorTransferGraph.none(...)`, which
+  reproduces Stage 2 exactly. All Stage 2 tests run against that.
+
+### Pattern scanner change
+
+`RaptorPatternScanner` now resolves each candidate service date's GTFS time
+zero once (cached per feed and date) and compares epoch seconds in its inner
+loop, instead of building an `Instant` per stop time. Active-service sets are
+cached the same way. Ordering and tie-breaking are unchanged, and the frozen-feed
+scanner test passes unmodified. An optional trip filter supports timed transfers.
+
+### Journeys
+
+`RaptorJourney.legs()` now returns `RaptorJourneyLeg`s, either `RaptorTransitLeg`
+(unchanged) or `RaptorWalkLeg` (`ACCESS`, `TRANSFER`, `EGRESS`, `DIRECT`), with
+meters, duration, times, and the `Footpath` (source, geometry, snap distances).
+`transitLegs()` returns only the rides. Access walks are shown leaving as late
+as still catches the first boarded trip.
+
+### Door-to-door planning (`JourneyPlanner`, `POST /debug/plan`)
+
+```bash
+curl -s -X POST localhost:8081/debug/plan -H 'Content-Type: application/json' -d '{
+  "from": {"lat": 40.580903, "lon": -73.835592},
+  "to":   {"stopId": "mta:127"},
+  "departAt": "2026-08-13T10:00:00-04:00",
+  "walkSpeedMetersPerSecond": 1.33,
+  "maxRounds": 6,
+  "includeGeometry": false
+}'
+```
+
+- `from` and `to` each take a `stopId` (a boardable stop or parent station) or
+  `lat`/`lon`, plus an optional `name`.
+- Access and egress candidates are served stops within 1,000 m in a straight
+  line, routed in parallel once per distinct coordinate and kept if the path
+  is at most 1,600 m.
+- A walk-only itinerary is considered when both endpoints are coordinates at
+  most 3 km apart, and wins ties.
+- The response lists ride and walk legs with stop and route names, plus
+  diagnostics: access/egress stop counts, snap warnings over 50 m, and walk
+  routing and search milliseconds.
+- Errors: 400 malformed places, speeds (0.3–3.0 m/s), or rounds; 404 unknown
+  stops; 503 when a coordinate request finds walking unavailable or a feed is
+  unavailable.
+
+### Phase 3 verification
+
+| Check | Command | Result |
+|---|---|---|
+| Unit and synthetic suite | `mvn test` | 127 tests, including `SyntheticDoorToDoorGoldenTest`, `RaptorWalkingRoundRouterTest`, `TransferGraphBuilderTest`, `TransferRuleLoadingTest`, `PlanDebugControllerTest`, and the startup-path regression `RelativeFeedPathBindingTest` |
+| Frozen NYC goldens, door to door | `mvn verify -Preal-door-to-door` | 10/10 pass all four checks: reachable, never later than cautious OTP, within the minimal-OTP band or a reviewed allowance, and matching `sprintwise-real-expected.json`. A deliberately broken copy of the golden files fails as expected |
+| Existing real-feed profiles | `mvn verify -P<profile>` for all six earlier profiles | All pass unchanged |
 
 ## A concrete row from file to JSON
 
@@ -1010,29 +1151,34 @@ This path is separate from the Java Stage 1 timetable index.
 
 ### GraphHopper
 
-There is no GraphHopper dependency, configuration, graph, service, cache, or
-production code in the current repository. The synthetic
-`mock-graphhopper-footpaths.csv` is only future test input; no current routing
-test consumes it beyond fixture-integrity checks.
+`GraphHopperFootpathRouter` embeds GraphHopper 11.1 with one `foot` profile. Its
+custom model is GraphHopper's bundled `foot.json` without the Germany-only
+bridleway rule, which would need the `country` encoded value and boundary data.
+Encoded values: `foot_access, foot_priority, foot_average_speed,
+foot_road_access, hike_rating`.
+
+- The first start imports `data/nyc-metro.osm.pbf` into `data/graphhopper-foot/`;
+  later starts load it. The cache is derived data, not part of the frozen
+  snapshot, and is ignored by git with the rest of `data/`.
+- Each route returns GraphHopper's distance and geometry. GraphHopper's own
+  travel time is ignored.
+- Snap distances to the walkable graph are measured for both endpoints and
+  reported, but not added to the length.
+- `jackson-dataformat-xml` is excluded from the dependency, so Spring MVC keeps
+  answering JSON.
+- In tests, `FixtureFootpathRouter` replaces GraphHopper using
+  `mock-graphhopper-footpaths.csv`.
 
 ### Search-result lifecycle
 
-Stage 2D1 added `RaptorJourney`, `RaptorTransitLeg`, and
-`RaptorJourneyReconstructor`. The reconstructor consumes the immutable
-`RaptorSearchResult`, follows its winning labels to round zero, and produces an
-ordered transit-only journey. The journey deliberately retains that exact
-search result, so reconstruction does not throw away its rounds, alternate
-best-stop labels, or scan statistics.
-
-An unreachable search reconstructs to `Optional.empty()`. A reachable
-origin-equals-destination search reconstructs to a zero-leg journey whose
-arrival equals the requested departure. Otherwise, the number of transit legs
-equals the winning round. Waiting is visible as a timestamp gap between legs,
-not represented as a new edge. Stage 2D2's application service and debug DTOs
-then select only the user-readable fields for JSON. The internal result remains
-available to Java callers but is not exposed as an HTTP object graph. There is
-still no general multimodal `Itinerary`, walking leg, `FootpathService`, or
-`/plan` production type.
+`RaptorJourneyReconstructor` walks the winning destination label back to round
+zero. A `RIDE` becomes a transit leg, a `TRANSFER` a walk leg, the round-zero
+`ACCESS` an access walk if it walked, and the destination egress an egress walk.
+Every link is validated (consecutive rounds, boarding at the predecessor stop,
+times, origin access), and the journey retains its `RaptorSearchResult`.
+`JourneyPlanner` wraps it in a `PlanOutcome.Itinerary`, or a single direct walk
+when that is no later. Debug DTOs serialize only stable fields; labels, rounds,
+and predecessor chains are never exposed over HTTP.
 
 ## Test-data lifecycles
 
@@ -1151,7 +1297,9 @@ application architecture.
 | `backend/src/main/java/com/sprintwise/model/` | Immutable SprintWise transit-domain records |
 | `backend/src/main/java/com/sprintwise/index/` | Immutable lookup structures and resolved departure types |
 | `backend/src/main/java/com/sprintwise/raptor/` | Compact RAPTOR timetable, exact-stop round engine, and immutable transit-journey reconstruction |
-| `backend/src/main/java/com/sprintwise/service/` | Application-lifetime catalog of independent feed/index snapshots or failures |
+| `backend/src/main/java/com/sprintwise/service/` | Feed catalog, exact-stop routing service, and the door-to-door `JourneyPlanner` |
+| `backend/src/main/java/com/sprintwise/transfer/` | `TransferGraphBuilder`: GTFS rules, in-station defaults, and street transfers into one `RaptorTransferGraph` |
+| `backend/src/main/java/com/sprintwise/walking/` | GraphHopper foot routing, footpath cache, speed model (`WalkTime`), and walking availability |
 | `backend/src/main/resources/` | Runtime Spring configuration |
 | `backend/src/test/` | Backend test code and test-only data |
 | `backend/src/test/java/` | JUnit Java source root |
@@ -1165,12 +1313,16 @@ application architecture.
 | `backend/src/test/java/com/sprintwise/gtfs/time/` | Midnight, maximum-span, timezone, and DST tests |
 | `backend/src/test/java/com/sprintwise/index/` | Timetable index unit tests and real-feed memory integration test |
 | `backend/src/test/java/com/sprintwise/raptor/` | Pattern/index/scanner/round unit tests and isolated real-feed proofs |
-| `backend/src/test/java/com/sprintwise/service/` | Multi-feed catalog, failure-isolation, and combined-real-feed tests |
+| `backend/src/test/java/com/sprintwise/service/` | Catalog tests, synthetic door-to-door goldens, and the frozen NYC door-to-door golden IT |
+| `backend/src/test/java/com/sprintwise/transfer/` | Transfer-rule precedence, reboard slack, timed-transfer, and street-transfer tests |
+| `backend/src/test/java/com/sprintwise/walking/` | Test footpath routers (CSV fixture and straight-line) |
+| `backend/src/test/java/com/sprintwise/testing/` | `TestFeed`, a fluent builder for programmatic test feeds |
+| `backend/src/test/java/com/sprintwise/config/` | Configuration-binding regression tests |
 | `backend/src/test/resources/` | Test inputs copied onto the Maven test classpath |
 | `backend/src/test/resources/fixtures/` | Parent for owned synthetic fixtures |
-| `backend/src/test/resources/fixtures/synthetic-gtfs/` | Tiny valid GTFS feed plus future mock walking data |
+| `backend/src/test/resources/fixtures/synthetic-gtfs/` | Tiny valid GTFS feed plus the mock-GraphHopper footpaths used by door-to-door tests |
 | `backend/src/test/resources/fixtures/synthetic-raptor-gtfs/` | Tiny valid GTFS feed for one-, two-, and three-trip endpoint journeys |
-| `backend/src/test/resources/golden/` | Normalized real OTP baseline JSON |
+| `backend/src/test/resources/golden/` | Normalized OTP baseline, the two OTP reference runs (`otp-real-bands.json`), and reviewed SprintWise results (`sprintwise-real-expected.json`) |
 | `backend/target/` | Generated Maven output; safe to recreate, not maintained source |
 | `backend/target/classes/` | Compiled production classes and copied runtime resources |
 | `backend/target/test-classes/` | Compiled tests and copied fixtures/golden data |
@@ -1184,6 +1336,7 @@ application architecture.
 | `data/gtfs/` | Parent directory for static transit feeds |
 | `data/gtfs/mta/` | Frozen MTA subway GTFS snapshot; default backend feed |
 | `data/gtfs/lirr/` | Frozen LIRR GTFS snapshot; independently co-loaded by default |
+| `data/graphhopper-foot/` | Derived GraphHopper foot graph built from `nyc-metro.osm.pbf`; safe to delete and rebuild |
 | `docs/` | Routing plan and golden-query specification |
 | `frontend/` | Placeholder frontend package; no committed application source yet |
 | `otp/` | Downloaded OTP executable JAR |
@@ -1384,6 +1537,7 @@ Both `data/gtfs/mta` and `data/gtfs/lirr` contain standard GTFS tables:
 | `scripts/require-java-25.sh` | Reusable shell function that rejects any Java specification version other than 25 |
 | `scripts/run-otp.sh` | Validates inputs and uses OTP with 4 GiB heap to build/save `data/graph.obj` |
 | `scripts/start-otp.sh` | Validates Java/JAR/graph and starts the already-built OTP graph with 4 GiB heap |
+| `scripts/otp-golden-references.py` | Deliberate, reviewed regeneration of `otp-real-bands.json` (cautious and minimal OTP runs per golden case) against a running OTP |
 
 ### Documentation and frontend
 
@@ -1420,8 +1574,13 @@ permanent architecture.
 - Every exposed RAPTOR collection is immutable and internal arrays stay private.
 - Round N scans only patterns serving stops strictly improved in round N-1.
 - One uninterrupted ride consumes one round regardless of its stop count.
-- A new trip consumes another round and currently requires the exact same
-  feed-scoped stop, with zero slack.
+- A new trip consumes another round. It boards at the same stop after the
+  reboarding slack (zero with `RaptorTransferGraph.none`), at another stop
+  after exactly one transfer walk, or immediately on a GTFS timed transfer.
+- Walks never chain, and every walk's seconds come from speed-independent
+  meters and the request's walking speed.
+- The transfer graph and GraphHopper graph are built once at startup and are
+  never rebuilt by a request.
 - Equal stop arrivals do not create duplicate search states; ties are stable.
 - Journey reconstruction creates exactly one immutable leg per predecessor
   ride, preserves trip identity and feed namespaces, and retains the original
@@ -1438,26 +1597,35 @@ permanent architecture.
 
 ## Known limitations and honest next boundaries
 
-- Human review of Stage 1 is still pending.
-- Stage 2 is implementation-complete but still pending human review.
-- MTA and LIRR coexist, but there is no station-correspondence model or
-  cross-feed transfer/routing logic.
-- `POST /debug/raptor` exposes exact-stop, transit-only journeys; it is a debug
-  boundary, not the final multimodal `/plan` product API.
-- Reboarding currently has zero transfer slack and cannot cross between parent,
-  child, nearby, or corresponding station stops.
-- Pickup/drop-off semantics are enforced by the pattern scanner but remain
-  absent from current trip debug JSON.
+- Human review of Stages 1 and 2 and of Phase 3 is still pending.
+- No sprinting yet: walks use one speed. The revised sprint model
+  (minimum sprint to catch an earlier trip) is Phase 6 in `docs/ROUTING-PLAN.md`.
+- One itinerary only (earliest arrival; ties keep fewer boardings). No McRAPTOR
+  bags or departure-window (range) search.
+- The frozen NYC goldens are bracketed by two OTP runs and pinned to reviewed
+  SprintWise results, but there are only 10 cases. Four carry reviewed
+  allowances because minimal OTP times MTA in-station transfers 1.5–2× longer
+  than the MTA publishes.
+- Station entry/exit (60 s per station end of a street walk) and the 30 s
+  transfer floor are provisional constants.
+- SprintWise uses MTA-published transfer times with zero spare seconds; one GTFS
+  stop ID may span several platforms or levels.
+- Walks end at station GTFS coordinates, not entrances, and there is no
+  street-to-platform buffer. This matters most for sprint margins.
+- Transfer defaults (60 s same-stop, 120 s in-station, 500 m / 800 m street
+  limits) are reasoned defaults, not yet calibrated.
+- GTFS `min_transfer_time` is converted to meters at 1.33 m/s and rescaled by
+  the user's speed; part of that time is really stairs and crowds.
+- Trip-specific transfer rules other than timed (type 1) and route-qualified
+  rules are ignored (none exist in the frozen feeds).
+- Access and egress use one GraphHopper route per candidate coordinate; there
+  is no shortest-path-tree batching and no target pruning.
 - Pickup/drop-off fields are not present in current trip debug JSON.
-- Missing intermediate times are not interpolated.
-- Transfers and shape geometry are ignored.
-- The in-memory representation intentionally duplicates scheduled departures.
-- There is no hot reload, database, cache file, or live update stream.
+- Missing intermediate times are not interpolated, and shapes are ignored.
+- There is no hot reload, database, or live update stream (GTFS-Realtime is
+  Phase 8).
 - The debug departure query is not a full next-day journey search.
-- OTP is available as a separate baseline server but is not called by Stage 1.
-- GraphHopper and all walking/sprinting logic are still absent.
+- OTP remains a separate comparison server, used only through stored golden
+  results; it is not called by the backend.
+- MTA buses are not in the snapshot.
 - The frontend is only a package placeholder.
-
-Stage 2A through Stage 2D2 are implementation-complete, pending human review.
-Walking, physical transfer edges, station correspondence, GraphHopper, and the
-multicriteria/sprint search remain deliberately deferred to later phases.

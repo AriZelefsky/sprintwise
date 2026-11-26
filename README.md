@@ -9,9 +9,9 @@ The goal is not to make every route a workout. SprintWise specifically looks for
 
 Maybe the normal route has you walking to the subway, missing a train by a minute, and waiting eight minutes for the next one. SprintWise might instead tell you to pick up the pace for a few blocks, catch the first train, and get to your destination noticeably sooner.
 
-Under the hood, we built the routing engine largely from scratch. Streets, stops, transfers, and transit connections are modeled as a multimodal graph, and routes are found using a modified Dijkstra-style shortest path algorithm. We extended the normal shortest path problem into a resource-constrained one, so the algorithm can reason about walking at different speeds, limited amounts of sprinting, scheduled departures, and whether spending some of that sprint time now unlocks a significantly faster route later. GTFS and GTFS-Realtime data supply the transit network, schedules, and live updates, while our own routing logic determines how to actually get from point A to point B.
+Under the hood, we built the routing engine largely from scratch. Transit is searched with our own round-based RAPTOR engine over GTFS timetables, while an embedded GraphHopper street graph supplies every walking path: to the station, between platforms and lines, and to the door. We extend the search into a multi-criteria, resource-constrained one, so the algorithm can reason about walking at different speeds, limited amounts of sprinting, scheduled departures, and whether spending some of that sprint time now unlocks a significantly faster route later. GTFS and GTFS-Realtime data supply the transit network, schedules, and live updates, while our own routing logic determines how to actually get from point A to point B.
 
-Ever got stuck waiting 59 minutes for the next train, wishing Google Maps would have just told you to sprint to catch the train that departed moments ago? Splitwise is there for you.
+Ever got stuck waiting 59 minutes for the next train, wishing Google Maps would have just told you to sprint to catch the train that departed moments ago? SprintWise is there for you.
 
 
 ## Setup 
@@ -68,24 +68,47 @@ Start the backend from `backend/` with:
 mvn spring-boot:run
 ```
 
-It reads the frozen feed from `../data/gtfs/mta` and listens on port 8081 by
-default, leaving OTP's port 8080 free. Override those settings without changing
-the snapshot with `SPRINTWISE_MTA_GTFS_PATH`, `SPRINTWISE_GTFS_FEED_ID`, and
-`SERVER_PORT`.
+It reads the frozen MTA and LIRR feeds from `../data/gtfs/`, loads the GraphHopper
+foot graph from `../data/graphhopper-foot/`, and listens on port 8081, leaving
+OTP's port 8080 free. The **first** start imports `../data/nyc-metro.osm.pbf` into
+that graph cache (about 10 seconds); later starts load it in under a second. Delete
+the cache folder to force a rebuild. Override settings without changing the
+snapshot with `SPRINTWISE_MTA_GTFS_PATH`, `SPRINTWISE_LIRR_GTFS_PATH`,
+`SPRINTWISE_OSM_PATH`, `SPRINTWISE_GRAPH_CACHE_PATH`,
+`SPRINTWISE_WALKING_ENABLED=false` (skip GraphHopper; coordinate requests then
+return 503), and `SERVER_PORT`. Relative paths resolve against the directory you
+start from.
 
-Stage 1 debug inspection examples (all IDs are `feed:id`; departure timestamps
-must include an explicit UTC offset):
+Door-to-door, time-only planning (coordinates, stops such as `mta:127S`, or
+parent stations such as `mta:127`; the walking speed is in meters per second):
 
 ```bash
+curl -s -X POST http://localhost:8081/debug/plan -H 'Content-Type: application/json' -d '{
+  "from": {"lat": 40.889248, "lon": -73.898583},
+  "to":   {"lat": 40.755290, "lon": -73.987495},
+  "departAt": "2026-08-13T08:00:00-04:00",
+  "walkSpeedMetersPerSecond": 1.33
+}'
+```
+
+Exact-stop routing (transit plus transfer walks) and timetable inspection (all IDs
+are `feed:id`; timestamps must include an explicit UTC offset):
+
+```bash
+curl -s -X POST http://localhost:8081/debug/raptor -H 'Content-Type: application/json' \
+  -d '{"fromStopId":"mta:101S","toStopId":"mta:127S","departAt":"2026-08-13T08:00:00-04:00"}'
 curl 'http://localhost:8081/debug/stop/mta:101'
 curl 'http://localhost:8081/debug/departures?stopId=mta:101S&at=2026-08-13T08:00:00-04:00&limit=3'
 curl 'http://localhost:8081/debug/trip/mta:L0S1-1-1094-S02_048200_1..S15R'
-curl 'http://localhost:8081/debug/services?date=2026-08-13'
+curl 'http://localhost:8081/debug/services?feedId=mta&date=2026-08-13'
 ```
 
-If the configured feed cannot be loaded, the application remains available for
-diagnosis and these endpoints return a structured HTTP 503 error describing the
+If a configured feed cannot be loaded, the application remains available for
+diagnosis and its endpoints return a structured HTTP 503 error describing the
 feed ID and source path.
+
+The door-to-door golden queries (frozen NYC data, compared with OTP) run with
+`mvn verify -Preal-door-to-door`; see `docs/golden-queries.md`.
 
 ### 4. Frontend setup
 ```bash
