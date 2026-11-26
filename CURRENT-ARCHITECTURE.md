@@ -956,12 +956,21 @@ curl -s -X POST localhost:8081/debug/plan -H 'Content-Type: application/json' -d
   stops; 503 when a coordinate request finds walking unavailable or a feed is
   unavailable.
 
+### Station snap report (Phase 4.2)
+
+`StationSnapReport` measures, once at startup, how far each served station's
+coordinate is from the walkable street graph (GraphHopper's own snapping through
+`PointSnapper`). It logs a summary and a warning per station beyond
+`snapWarningMeters`. `GET /debug/stations/snap-report` returns the flagged
+stations worst first (`?all=true` for all), or 503 `walking_unavailable` when
+there is no street graph.
+
 ### Phase 3 verification
 
 | Check | Command | Result |
 |---|---|---|
 | Unit and synthetic suite | `mvn test` | 127 tests, including `SyntheticDoorToDoorGoldenTest`, `RaptorWalkingRoundRouterTest`, `TransferGraphBuilderTest`, `TransferRuleLoadingTest`, `PlanDebugControllerTest`, and the startup-path regression `RelativeFeedPathBindingTest` |
-| Frozen NYC goldens, door to door | `mvn verify -Preal-door-to-door` | 10/10 pass all four checks: reachable, never later than cautious OTP, within the minimal-OTP band or a reviewed allowance, and matching `sprintwise-real-expected.json`. A deliberately broken copy of the golden files fails as expected |
+| Frozen NYC and personal goldens, door to door | `mvn verify -Preal-door-to-door` | NYC 22/22 and personal 6/10 pass all four checks; PER-04/06/07/08 are known failures (later than cautious OTP; see `docs/golden-queries.md` §3). For the passing cases the checks are: reachable, never later than cautious OTP, within the minimal-OTP band or a reviewed allowance, and matching `sprintwise-real-expected.json`. A deliberately broken copy of the golden files fails as expected |
 | Existing real-feed profiles | `mvn verify -P<profile>` for all six earlier profiles | All pass unchanged |
 
 ## A concrete row from file to JSON
@@ -1603,9 +1612,10 @@ permanent architecture.
 - One itinerary only (earliest arrival; ties keep fewer boardings). No McRAPTOR
   bags or departure-window (range) search.
 - The frozen NYC goldens are bracketed by two OTP runs and pinned to reviewed
-  SprintWise results, but there are only 10 cases. Four carry reviewed
-  allowances because minimal OTP times MTA in-station transfers 1.5–2× longer
-  than the MTA publishes.
+  SprintWise results (22 cases). Eleven carry reviewed allowances: minimal OTP
+  times MTA in-station transfers 1.5–2× longer than the MTA publishes, walks
+  slower than its configured speed, and takes longer to reach a platform from a
+  station-point origin, where SprintWise uses 0 s (optimistic).
 - Station entry/exit (60 s per station end of a street walk) and the 30 s
   transfer floor are provisional constants.
 - SprintWise uses MTA-published transfer times with zero spare seconds; one GTFS
@@ -1628,4 +1638,8 @@ permanent architecture.
 - OTP remains a separate comparison server, used only through stored golden
   results; it is not called by the backend.
 - MTA buses are not in the snapshot.
+- The frozen OSM extract stops at longitude −74.05 and latitude 41.05, so the
+  Staten Island Railway (21 stations) and LIRR Southold/Greenport have no walkable
+  streets nearby. The station snap report (`GET /debug/stations/snap-report`)
+  lists them as unsnappable.
 - The frontend is only a package placeholder.

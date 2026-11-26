@@ -14,25 +14,40 @@ import java.util.Optional;
 public final class WalkingNetwork implements AutoCloseable {
 
     private final FootpathRouter router;
+    private final PointSnapper snapper;
     private final String unavailableReason;
     private final AutoCloseable resource;
 
-    private WalkingNetwork(FootpathRouter router, String unavailableReason, AutoCloseable resource) {
+    private WalkingNetwork(
+        FootpathRouter router,
+        PointSnapper snapper,
+        String unavailableReason,
+        AutoCloseable resource
+    ) {
         this.router = router;
+        this.snapper = snapper;
         this.unavailableReason = unavailableReason;
         this.resource = resource;
     }
 
+    public static WalkingNetwork available(
+        FootpathRouter router,
+        PointSnapper snapper,
+        AutoCloseable resource
+    ) {
+        return new WalkingNetwork(Objects.requireNonNull(router, "router"), snapper, null, resource);
+    }
+
     public static WalkingNetwork available(FootpathRouter router, AutoCloseable resource) {
-        return new WalkingNetwork(Objects.requireNonNull(router, "router"), null, resource);
+        return available(router, null, resource);
     }
 
     public static WalkingNetwork available(FootpathRouter router) {
-        return available(router, null);
+        return available(router, null, null);
     }
 
     public static WalkingNetwork unavailable(String reason) {
-        return new WalkingNetwork(null, Objects.requireNonNull(reason, "reason"), null);
+        return new WalkingNetwork(null, null, Objects.requireNonNull(reason, "reason"), null);
     }
 
     public boolean isAvailable() {
@@ -41,6 +56,11 @@ public final class WalkingNetwork implements AutoCloseable {
 
     public Optional<FootpathRouter> router() {
         return Optional.ofNullable(router);
+    }
+
+    /** Present when the street graph can also measure snap distances (GraphHopper). */
+    public Optional<PointSnapper> snapper() {
+        return Optional.ofNullable(snapper);
     }
 
     public FootpathRouter requireRouter() {

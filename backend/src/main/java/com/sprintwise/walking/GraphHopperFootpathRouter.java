@@ -40,7 +40,7 @@ import org.slf4j.LoggerFactory;
  * Germany-only bridleway rule, which would require the {@code country} encoded
  * value and its boundary data.</p>
  */
-public final class GraphHopperFootpathRouter implements FootpathRouter, AutoCloseable {
+public final class GraphHopperFootpathRouter implements FootpathRouter, PointSnapper, AutoCloseable {
 
     private static final Logger LOG = LoggerFactory.getLogger(GraphHopperFootpathRouter.class);
     private static final String PROFILE = "foot";
@@ -121,6 +121,7 @@ public final class GraphHopperFootpathRouter implements FootpathRouter, AutoClos
     }
 
     /** Distance from the point to the walkable street graph, or infinity when unsnappable. */
+    @Override
     public double snapMeters(GeoPoint point) {
         Snap snap = hopper.getLocationIndex().findClosest(
             point.latitude(),
@@ -128,11 +129,6 @@ public final class GraphHopperFootpathRouter implements FootpathRouter, AutoClos
             snapFilter
         );
         return snap.isValid() ? snap.getQueryDistance() : Double.POSITIVE_INFINITY;
-    }
-
-    /** Snap distances for many points; useful for startup diagnostics. */
-    public List<Double> snapMeters(List<GeoPoint> points) {
-        return points.stream().map(this::snapMeters).toList();
     }
 
     @Override

@@ -16,7 +16,7 @@ Build incrementally. Each phase must compile, run, and pass its own checks befor
 | 1 | GTFS loading, validation, calendars, timetable index | Done |
 | 2 | Transit-only RAPTOR between exact stops | Done |
 | **3** | **Door-to-door, time-only: GraphHopper walks + station/cross-feed transfers** | **Done 2026-11-26**: all 10 NYC goldens route; none later than OTP |
-| 4 | Realism and performance hardening of time-only search | Next |
+| 4 | Realism and performance hardening of time-only search | **In progress**: 4.1 done (22 NYC plus 10 personal golden trips; 4 personal trips are known failures awaiting 4.3/4.4); 4.2 done (station snap report; found an OSM coverage gap) |
 | 5 | Multi-criteria McRAPTOR (several itineraries) | |
 | 6 | Sprint dimension in search (partial sprints) | |
 | 7 | Sprint payoff policy and no-sprint baseline from our own engine | |
@@ -155,16 +155,29 @@ The original plan offered each walk two branches, walk all of it or sprint all o
 - Strip any sprint segment that does not change which trip is boarded (a counterfactual replay without it).
 - Keep sprints that both shorten the walk *and* catch an earlier trip. The headline saving is the time gained beyond the walk speed-up itself.
 
-### Tight ("hustle") connections (Phases 6–8): planned
+### Rushed connections and rushed station entry/exit (Phases 6–8): planned
 
-Today every non-timed change of vehicle needs at least `minimumTransferSeconds` (30 s), even a true cross-platform change where the next train is a few steps away (Queensboro Plaza N/W ↔ 7, which the MTA publishes as 0 s). That is safe but throws away exactly the kind of connection SprintWise exists to find. The plan:
+Today every non-timed change of vehicle needs at least `minimumTransferSeconds` (30 s), and every street walk into or out of a station carries `stationEntryExitSeconds` (60 s) per station end. These are comfortable times. They throw away exactly the tight connections SprintWise exists to find: Queensboro Plaza N/W ↔ 7 is published by the MTA as 0 s, and in PER-07 the 60 s entry makes SprintWise miss the 07:22 from Woodmere by 39 s.
 
-- **Two thresholds instead of one floor.** A *comfortable* minimum (the current 30 s, recalibrated in Phase 4) and a lower *hustle* minimum, set by the physical move: cross-platform walking distance at sprint speed plus door time, for example 10 s. A connection between the two is allowed but tagged as a hustle connection. Below the hustle minimum it is impossible.
-- **Keep both options.** A hustle connection is a separate search state, like a partial sprint (Phase 6). The search keeps the hustle option and the comfortable one; neither dominates the other.
-- **Recommend it only when it pays (Phase 7).** Advise a hustle connection only if it saves at least the payoff threshold (typically a whole headway). Always show the fallback: "if you miss it, the next 7 is at 11:21."
-- **Warn the rider.** Response legs carry a flag and wording such as "Tight connection: cross the platform quickly."
-- **Risk-aware (Phase 8).** Advise a hustle connection only when live data (GTFS-Realtime) shows it is achievable, and say so plainly when it is a gamble.
-- **Know when it really is cross-platform.** Today SprintWise can only infer this from MTA 0 s rules (59 pairs) or a shared GTFS stop, and a shared stop ID is not proof: 7 Av covers more than one level. A curated list of cross-platform pairs, or OSM platform mapping, is needed before hustle advice ships.
+**Design: one search, planned at rush times, with each rush remembered.**
+
+- **The search uses the rush times as its limits.**
+  - A change of vehicle needs at least `rushTransferSeconds` (10 s) instead of 30 s.
+  - Each station end of a street walk needs `rushStationEntryExitSeconds` (10 s) instead of 60 s.
+
+  These are the only limits the router enforces.
+- **No second option is carried.** The router does *not* keep a comfortable version and a rushed version of the journey side by side, and rushing is *not* a search criterion. There is one journey per search state, exactly as today, just computed with the rush times.
+- **Rushes are remembered, not optimized.** Whenever the chosen journey uses less than the comfortable time at a connection (under 30 s) or a station entry/exit (under 60 s), that point is marked as rushed on its leg, with the time it actually allows. Labels carry these marks through reconstruction. If two arrivals tie, the one with fewer rushes is preferred, but only as a tie-break.
+- **The app warns the rider.** The response lists every rushed point along the route, for example:
+  - "Rush: cross the platform at Queensboro Plaza (10 s)"
+  - "Rush: hurry down to the platform at Woodmere"
+
+  It can also give a summary such as "2 rushes on your route, so get a move on."
+- **Trade-off, accepted deliberately.** Because the search always plans with rush times, it will use a rush whenever that gives the earliest arrival, even if it saves little. The warnings are how the rider is told.
+- **Calibration (Phase 4.3/4.4).** If entry/exit becomes per station, both the comfortable and the rush value become per station; the comfortable value only decides what counts as "rushed".
+- **Data caveat.** One GTFS stop ID can span several platforms or levels (7 Av), so a 10 s rushed change there may be physically impossible. Such stops need a higher rush minimum, from a curated list or OSM platform mapping.
+- **Live data (Phase 8)** can say how risky a rushed point is (for example, the connecting train is running late, or the arriving train is). It refines the warning wording; it does not add a second option.
+- **Not the same as sprinting.** Sprinting (Phase 6) is a budgeted search criterion with a payoff rule. Rushes are neither: they are fixed lower limits plus warnings.
 
 ### Reliability (Phase 8): new
 
@@ -182,6 +195,9 @@ Maintain the two suites in `docs/golden-queries.md`:
 
 - **Frozen NYC goldens.** Real MTA/LIRR/OSM. Each case is bracketed by two OTP 2.9 runs: never later than cautious OTP, and not much earlier than minimal OTP without a reviewed allowance. It must also match a reviewed SprintWise result. Run with `mvn verify -Preal-door-to-door`.
 - **Synthetic exact-answer goldens.** A tiny GTFS feed plus `mock-graphhopper-footpaths.csv`. They run in `mvn test`.
+- **Personal-experience goldens.** Real trips the owner makes. They are currently checked against OTP; they are moving to **hard-coded, real-life-tested solutions** from the owner's experience.
+
+Real-world golden testing therefore uses both **OTP baselines** and **hard-coded, real-life-tested scenarios**. Where the two disagree, real life wins.
 
 Every phase ends by running both and recording:
 
@@ -254,14 +270,31 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
 
 **Build:**
 
-- **More golden cases.** The bracketing and reviewed-result scheme exists for the original 10 cases. Add 10–20 more: transfer-heavy, weekend, late night, airport/AirTrain-adjacent, and Penn/Atlantic/Jamaica cross-feed trips. Generate their OTP bands with `scripts/otp-golden-references.py` and review each one, writing any allowance's reason down.
+- **4.1 More golden cases: done 2026-11-26.** NYC-11 to NYC-22 cover:
+  - LIRR ↔ subway at Penn, Grand Central, Jamaica, and Atlantic Terminal;
+  - Labor Day; a Sunday 2 am trip; the Rockaway branch split;
+  - a ~900 m access walk; a walk-only trip;
+  - the Queensboro Plaza cross-platform change; the Saturday G; the PM-peak 6 → 4.
+
+  All 22 pass the four checks; 11 carry reviewed allowances. Findings carried into the rest of Phase 4:
+  - station-point origins get 0 s access, about 1.5–2.5 minutes optimistic (4.3);
+  - the Penn LIRR ↔ 8 Av A/C/E concourse time is uncertain, 243 s against OTP's 636 s (4.3/4.4);
+  - Queensboro Plaza is the first real test case for rushed connections (Phases 6–8).
+- **Personal-experience goldens (PER-01 to PER-10).** Lawrence Woodmere Academy ↔ Yeshiva University, PwC (300 Madison Ave) ↔ Gourmet Glatt Woodmere, and Yeshiva University → 1 New York Plaza. **PER-04, PER-06, PER-07, and PER-08 are deliberate known failures:** they are later than cautious OTP, and by owner decision they get no exception. Phase 4.3/4.4 is done only when they pass. Two verified causes:
+  - the 60 s station allowance applies even at open-air LIRR platforms; at Woodmere it makes PER-07 miss the 07:22 train;
+  - GraphHopper joins the Woodmere LIRR stop to a street about 100 m further than OTP's platform link.
 - **Station entrances.** Snap access and egress to OSM `railway=subway_entrance` / `public_transport=entrance` nodes near each station instead of the station centroid. Assign each entrance to the stations it serves. Fall back to the centroid and log it.
-- **Policy calibration.** Replace the provisional constants with measured definitions: `stationEntryExitSeconds` (60 s, ideally per station or entrance and by depth), `minimumTransferSeconds` (30 s; to become the comfortable threshold, with a separate hustle minimum for verified cross-platform pairs), `defaultSameStopReboardSeconds` (60 s, which should know when one GTFS stop spans several platforms or levels), `defaultInStationTransferSeconds` (120 s), and the 500 m / 800 m street-transfer limits. Check them against MTA published times and the goldens. Decide whether sprint may shorten GTFS-derived transfer edges and station entry/exit, and by how much.
+- **Policy calibration.** Replace the provisional constants with measured definitions: `stationEntryExitSeconds` (60 s, ideally per station or entrance and by depth), `minimumTransferSeconds` (30 s; to become the comfortable threshold that only marks a connection as rushed, while the 10 s rush minimum is the enforced limit), `defaultSameStopReboardSeconds` (60 s, which should know when one GTFS stop spans several platforms or levels), `defaultInStationTransferSeconds` (120 s), and the 500 m / 800 m street-transfer limits. Check them against MTA published times and the goldens. Decide whether sprint may shorten GTFS-derived transfer edges and station entry/exit, and by how much.
 - **Performance.**
   - Target pruning (stop expanding labels that cannot beat the best destination arrival).
   - Batch access and egress with a GraphHopper shortest-path tree (one Dijkstra per request).
   - Measure p50/p95 over a fixed sample of 200 random origin–destination pairs. Write the budget down (proposal: p95 < 300 ms time-only) so Phases 5–6 can be held to it.
-- **Snap report.** Log at startup the station coordinates and entrances that snap more than 50 m from the walkable graph. Fix or override the worst.
+- **4.2 Snap report: done 2026-11-26.** At startup SprintWise measures how far each served station's coordinate is from the walkable street graph, logs a summary and a warning per station beyond `snapWarningMeters` (50 m), and serves the list at `GET /debug/stations/snap-report` (`?all=true` for every station).
+
+  On the frozen snapshot: 622 stations; median 1.3 m; 95th percentile 28 m; 28 beyond 50 m, of which **22 are unsnappable**.
+  - **OSM coverage gap (needs a decision).** The 22 unsnappable stations are the whole Staten Island Railway from Tottenville to Tompkinsville (21) and LIRR Southold and Greenport. The frozen OSM extract was clipped to `-74.05,40.50,-71.85,41.05` (`data/manifest.yml`): Staten Island is west of −74.05 and the North Fork is north of 41.05. St George (158 m) sits at the edge. Trips that start, end, or walk there cannot be planned with street walking. Fixing this means widening the clip box, which changes the frozen OSM snapshot and its GraphHopper cache, so it is a deliberate data change (golden re-review), not a code fix.
+  - The other six are 50–68 m off the graph: E 180 St, 8 Av (N), Gun Hill Rd, Prospect Park, Elmont-UBS Arena, and St George. Station placement mid-block is what 4.3 entrances address.
+  - **Not detectable this way:** a point close to *a* street but on the wrong side of tracks (Woodmere LIRR, about 100 m extra in PER-04). That is 4.3 work.
 
 **Done when:** the enlarged golden suite passes all four checks, the latency budget is measured and met, the provisional constants have measured replacements, and every station walk starts or ends at an entrance or a logged fallback.
 
@@ -291,7 +324,7 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
 - On boarding from on-foot labels, generate partial-sprint candidates for earlier departures within budget (formula above). Apply the same rule to access walks (from the origin) and transfer walks.
 - Pareto dominance over `(arrival, sprintUsed)` within each `(stop, round, kind)` bag, documented in code exactly as in this file.
 - Enable the synthetic sprint goldens (SYN-02, SYN-03, SYN-05 dominance) and add partial-sprint cases (for example, sprint 30 s of a 4-minute walk).
-- **Hustle connections.** Allow changes of vehicle between the hustle and comfortable minimums as separate tagged search states (see "Tight ('hustle') connections"). Add a synthetic case where a 10 s cross-platform change saves a whole headway.
+- **Rushed connections and entry/exit.** Switch the router's limits to the rush times (10 s per change of vehicle, 10 s per station end) and mark each point where the journey uses less than the comfortable time (30 s / 60 s) as rushed. This is one search with no second option kept (see "Rushed connections and rushed station entry/exit"). Add a synthetic case where a 10 s cross-platform change saves a whole headway, and use PER-07 as the real case: a rushed entry at Woodmere catches the 07:22.
 
 **Done when:** near-miss goldens find earlier trains with sprint that walking alone cannot; queries where sprint should not matter give equal best sprint and no-sprint arrivals; budget spent before a ride is never restored; and latency is within a separately stated sprint budget.
 
@@ -307,7 +340,7 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
 - Config: `minSprintPayoffMinutes`, `maxSprintSecondsPerTrip`.
 - A counterfactual replay that strips sprints which do not change the boarded trip.
 - Sprint segments of the form "sprint N s from X, starting at t".
-- Hustle-connection advice under the same payoff rule, with a rider warning and the fallback departure.
+- A list of rushed points in the response, with rider warnings ("Rush: cross the platform at Queensboro Plaza"). Rushes are not subject to the payoff rule; they are reported, not filtered.
 - Response: `{ plan, baseline, savingsSeconds, sprintSegments[] }`.
 
 **Done when:** small savings (SYN-04: a 2-minute egress gain) give no sprint advice; catch-an-earlier-train cases do, with annotated segments; and the baseline is never later than the plan.
@@ -319,7 +352,7 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
 **Build:**
 
 - Per-station or per-mode platform access buffers, and a minimum catch margin for sprint advice.
-- Risk gating for hustle connections: advise them only when real-time data shows they are achievable, with explicit "may not make it" wording otherwise.
+- Live-data context for rushed points: use real-time data to say how risky each rush is ("your connecting 7 is running 1 min late"). This changes the warning text only.
 - GTFS-Realtime trip updates for MTA subway and LIRR. Delays and cancellations are applied to an overlay on the immutable timetable, keeping the snapshot for tests and goldens.
 - A replay harness: record real-time snapshots and assert advice stays sane under them.
 
@@ -418,8 +451,9 @@ Implemented ones are under `sprintwise.walking.*` in `application.yml` / `Walkin
 | `defaultInStationTransferSeconds` | 120 | Implemented | Platform change with no GTFS rule |
 | `defaultSameStopReboardSeconds` | 60 | Implemented | Same-platform reboarding with no GTFS rule |
 | `stationEntryExitSeconds` | 60 | Implemented, provisional | Stairs and fare control at each station end of a street walk |
-| `minimumTransferSeconds` | 30 | Implemented, provisional | Floor on every non-timed change of vehicle (becomes the comfortable threshold) |
-| `hustleTransferSeconds` | | Phase 6–8 | Lower minimum for verified cross-platform changes, advised with a rider warning |
+| `minimumTransferSeconds` | 30 | Implemented, provisional | Floor on every non-timed change of vehicle (becomes the comfortable threshold that marks a rush) |
+| `rushTransferSeconds` | 10 (planned) | Phase 6–8 | Enforced minimum per change of vehicle; below `minimumTransferSeconds` the connection is marked as rushed |
+| `rushStationEntryExitSeconds` | 10 (planned) | Phase 6–8 | Enforced minimum per station end; below `stationEntryExitSeconds` the entry/exit is marked as rushed |
 | `snapWarningMeters` | 50 | Implemented | Snap-distance warnings |
 | `maxRounds` | 4 (`/debug/raptor`), 6 (`/debug/plan`), max 8 | Implemented | Boarding cap |
 | `vSprint` / `maxSprintSecondsPerTrip` | | Phase 6 | Sprint speed and budget |

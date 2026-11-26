@@ -1,5 +1,6 @@
 package com.sprintwise.config;
 
+import com.sprintwise.diagnostics.StationSnapReport;
 import com.sprintwise.gtfs.GtfsLoader;
 import com.sprintwise.gtfs.onebusaway.OneBusAwayGtfsLoader;
 import com.sprintwise.raptor.RaptorNetwork;
@@ -63,12 +64,31 @@ public class TransitConfiguration {
             );
             return WalkingNetwork.available(
                 new CachingFootpathRouter(graphHopper, walking.getFootpathCacheEntries()),
+                graphHopper,
                 graphHopper
             );
         } catch (RuntimeException exception) {
             LOG.error("GraphHopper foot routing is unavailable: {}", exception.getMessage(), exception);
             return WalkingNetwork.unavailable(exception.getMessage());
         }
+    }
+
+    /**
+     * Phase 4.2: measures every served station's distance to the walkable street
+     * graph once and logs the outliers. Absent when walking is unavailable.
+     */
+    @Bean
+    StationSnapReport stationSnapReport(
+        RaptorNetwork network,
+        WalkingNetwork walkingNetwork,
+        WalkingProperties walking
+    ) {
+        StationSnapReport report = walkingNetwork.snapper()
+            .map(snapper -> StationSnapReport.measure(network, snapper, walking.getSnapWarningMeters()))
+            .orElseGet(() -> StationSnapReport.unavailable(
+                walkingNetwork.unavailableReason().orElse("no snap-capable street graph")
+            ));
+        return report.log();
     }
 
     @Bean

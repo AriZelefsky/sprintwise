@@ -101,6 +101,7 @@ curl 'http://localhost:8081/debug/stop/mta:101'
 curl 'http://localhost:8081/debug/departures?stopId=mta:101S&at=2026-08-13T08:00:00-04:00&limit=3'
 curl 'http://localhost:8081/debug/trip/mta:L0S1-1-1094-S02_048200_1..S15R'
 curl 'http://localhost:8081/debug/services?feedId=mta&date=2026-08-13'
+curl 'http://localhost:8081/debug/stations/snap-report'   # stations far from walkable streets
 ```
 
 If a configured feed cannot be loaded, the application remains available for
