@@ -2,7 +2,12 @@
 
 Golden tests run a fixed request and compare the result with a reviewed expected result. They are regression tests: when routing code changes, an unexpected journey change is surfaced for inspection instead of silently becoming the new behavior.
 
-SprintWise uses two complementary golden suites.
+SprintWise uses three golden suites: the frozen NYC snapshot, a synthetic exact-answer network, and personal-experience trips.
+
+Real-world answers are judged two ways:
+
+- **OTP baselines.** Two reference runs of OpenTripPlanner on the same frozen data bracket SprintWise's answer (sections 1 and 3).
+- **Hard-coded, real-life-tested scenarios.** Expected journeys come from trips the project owner has actually made: which trains, when, and how long the walks and connections really take. They check SprintWise against reality rather than against another planner, which matters most where OTP's own model of stations and transfers is unreliable.
 
 ## 1. Frozen NYC snapshot
 
@@ -32,6 +37,18 @@ The normalized OTP baseline is stored at `backend/src/test/resources/golden/otp-
 | `NYC-08` | Thu 2026-08-13 08:00 | Long Beach → Penn Station | LIRR branch | Rail, 08:24–09:16 |
 | `NYC-09` | Thu 2026-08-13 08:00 | Montauk → Penn Station | Infrequent long-distance LIRR with a wider search window | Rail → Rail at Jamaica, 11:29–14:53 |
 | `NYC-10` | Thu 2026-08-13 08:00 | Ronkonkoma → Times Sq | LIRR-to-subway inter-feed transfer | Rail → walk → 2, 08:23–09:53 |
+| `NYC-11` | Thu 2026-08-13 08:00 | Hicksville (LIRR) → 14 St-Union Sq | LIRR + subway via Penn or Grand Central | RAIL → WALK → N → WALK, 08:03:00–09:11:06, 1 transfers |
+| `NYC-12` | Thu 2026-08-13 08:00 | Babylon (LIRR) → Court Sq-23 St | LIRR → Jamaica → E | RAIL → WALK → E, 08:06:00–09:33:30, 1 transfers |
+| `NYC-13` | Thu 2026-08-13 08:00 | Valley Stream (LIRR) → Borough Hall | LIRR → Atlantic Terminal → subway | RAIL → RAIL → WALK → 3, 08:01:00–08:54:30, 2 transfers |
+| `NYC-14` | Mon 2026-09-07 08:00 | Van Cortlandt Park → Times Sq | Labor Day (holiday calendar) | 1, 08:07:30–08:45:00, 0 transfers |
+| `NYC-15` | Sun 2026-08-16 02:00 | 155 St → Coney Island | Sunday overnight service | WALK → D, 02:14:38–03:46:00, 0 transfers |
+| `NYC-16` | Thu 2026-08-13 10:00 | Far Rockaway-Mott Av → Rockaway Park | Rockaway branch split | A → S, 10:09:00–10:50:30, 1 transfers |
+| `NYC-17` | Thu 2026-08-13 08:00 | Kew Gardens Hills (street point) → Times Sq | Origin ~900 m from any station | WALK → F → WALK, 08:00:59–08:51:33, 0 transfers |
+| `NYC-18` | Thu 2026-08-13 12:00 | Grand Central → Bryant Park (street points) | Walking all the way wins | WALK, 12:00:00–12:09:16, 0 transfers |
+| `NYC-19` | Thu 2026-08-13 08:00 | Astoria-Ditmars Blvd → 61 St-Woodside | Cross-platform 0 s MTA rule vs 30 s floor | W → 7, 08:04:30–08:30:30, 1 transfers |
+| `NYC-20` | Sat 2026-08-15 10:00 | Greenpoint Av → Church Av | Saturday G | G, 10:10:30–10:41:30, 0 transfers |
+| `NYC-21` | Thu 2026-08-13 08:00 | Mineola (LIRR) → 14 St (8 Av) | LIRR Penn → 8 Av A/C/E | RAIL → WALK → E, 08:19:00–09:12:00, 1 transfers |
+| `NYC-22` | Thu 2026-08-13 17:30 | Pelham Bay Park → Brooklyn Bridge-City Hall | PM peak 6 → 4 express | 6, 17:37:00–18:40:30, 0 transfers |
 
 These dates are deliberately inside the frozen feeds. Do not update them merely because newer public schedules become available.
 
@@ -56,7 +73,7 @@ Every case must pass all four checks:
 
 `GoldenFixtureIntegrityTest` (in `mvn test`) checks that all three files cover the same cases, that every allowance has a reason, and that no reviewed result is later than cautious OTP.
 
-### Results reviewed 2026-11-26
+### Results reviewed 2026-11-26 (NYC-01 to NYC-10) and Phase 4.1 (NYC-11 to NYC-22)
 
 These use the provisional settings described below: 60 s station entry/exit, 30 s minimum transfer, 60 s same-stop change.
 
@@ -72,6 +89,18 @@ These use the provisional settings described below: 60 s station entry/exit, 30 
 | NYC-08 | 09:16:00 | 09:16:00 | 09:16:00 | LIRR | |
 | NYC-09 | 14:53:00 | 14:53:00 | 14:53:00 | LIRR → LIRR (7 min change at Jamaica) | |
 | NYC-10 | 09:53:00 | 09:51:00 | 09:51:00 | LIRR → street walk at Penn → 3 | |
+| NYC-11 | 09:11:06 | 09:08:00 | 09:03:14 | LIRR to Penn, 163 m street walk plus the 2 x 60 s station allowance to the 8 Av A/C/E, A to 14 St, the MTA's 90 s 14 St -> 8 Av transfer, L to Union Sq, 98 m walk | 360 s |
+| NYC-12 | 09:33:30 | 09:28:00 | 09:28:00 | LIRR Babylon to Jamaica, 133 m street walk plus station allowance to Sutphin Blvd-Archer Av, E to Court Sq |  |
+| NYC-13 | 08:54:30 | 08:53:47 | 08:52:38 | LIRR to Jamaica, change to the Atlantic Terminal train, 193 m street walk plus station allowance to Atlantic Av-Barclays Ctr, 5 to Borough Hall, 170 m walk |  |
+| NYC-14 | 08:45:00 | 08:44:30 | 08:44:30 | Labor Day: Sunday service replaces weekday service (the 1 leaves Van Cortlandt at 08:07:30, not 08:02 as in NYC-01); 1 to 2 at 96 St |  |
+| NYC-15 | 03:46:00 | 03:46:00 | 03:26:00 | Sunday 02:00: A from 155 St to 145 St, the MTA's 180 s transfer, D to Coney Island | 1260 s |
+| NYC-16 | 10:50:30 | 10:50:30 | 10:50:30 | A from Far Rockaway to Broad Channel, the MTA's 180 s Broad Channel platform change, S to Rockaway Park |  |
+| NYC-17 | 08:51:33 | 08:51:33 | 08:49:00 | 1,213 m access walk (plus station allowance) to Kew Gardens-Union Tpke, E to 7 Av, 307 m street walk plus 2 x 60 s station allowance to 50 St, 1 to Times Sq | 240 s |
+| NYC-18 | 12:09:16 | 12:09:16 | 12:08:36 | Walk the whole way (631 m) |  |
+| NYC-19 | 08:30:30 | 08:28:00 | 08:23:00 | W to Queensboro Plaza, then the 7 across the platform: the MTA publishes 0 s, SprintWise applies its 30 s floor and boards the 08:15:30 7 with zero spare seconds | 360 s |
+| NYC-20 | 10:41:30 | 10:41:30 | 10:31:30 | Saturday G from Greenpoint Av to Church Av, the 10:00:30 train | 660 s |
+| NYC-21 | 09:12:00 | 09:01:30 | 08:55:30 | LIRR Mineola to Jamaica, change to the Penn train, 163 m street walk plus 2 x 60 s station allowance to the 8 Av A/C/E, A to 14 St | 420 s |
+| NYC-22 | 18:40:30 | 18:31:00 | 18:31:00 | PM peak: 6 from Pelham Bay Park to 125 St, change to the 4 on the same platform (4 min), 4 to Brooklyn Bridge |  |
 
 **NYC-04 investigation.** Cautious OTP arrives 28 minutes later for two reasons:
 
@@ -79,6 +108,13 @@ These use the provisional settings described below: 60 s station entry/exit, 30 
 - Minimal OTP catches that train, but times every change off the A (Chambers, Park Place, Fulton) at 377–453 s.
 
 Turning off OTP's stair penalties (`stairsTimeFactor` and `stairsReluctance` both 1.0) changed none of these numbers.
+
+**What NYC-11 to NYC-22 found.** Seven of the twelve need allowances, and every reason was checked by forcing OTP through the stop SprintWise uses:
+
+- **Station-point origins (NYC-15, NYC-20).** When the origin is exactly a station's coordinate, SprintWise boards with no access time. OTP needs about 1.5–2.5 minutes to reach the platform, and can miss a whole train. Started 1–2 minutes earlier, OTP gives SprintWise's exact answer. SprintWise is therefore optimistic for station-point starts; this is Phase 4.3 entrance work.
+- **Penn Station LIRR ↔ 8 Av A/C/E (NYC-11, NYC-21).** OTP walks 588 m in 636 s through its model of the station; SprintWise uses 163 m plus the 2 × 60 s allowance (243 s). The real concourse time is somewhere in between and needs calibrating (Phase 4.3/4.4).
+- **Cross-platform at Queensboro Plaza (NYC-19).** The MTA publishes 0 s; SprintWise uses its 30 s floor with zero spare seconds; OTP needs more. This is a ready-made test for the planned rushed connections (one search at rush times, with each rush marked for the rider).
+- **OTP walks slower than its configured speed (NYC-17, NYC-18).** For example, 1,220 m in 1,081 s (about 1.13 m/s against 1.33).
 
 **Provisional settings.** These will be redefined in Phase 4:
 
@@ -108,6 +144,45 @@ Shared speed configuration:
 | `SYN-07` | `A → C`, Thu 2026-08-13 at 11:59 | `SPECIAL_ONLY`, arrive 12:10 | `calendar_dates.txt` addition is honored |
 | `SYN-08` | `A → C`, Fri 2026-08-14 at 11:59 | No `SPECIAL_ONLY` trip | Exception-only service does not leak to other dates |
 | `SYN-09` | `A → C`, Sat 2026-08-15 at 09:59 | `WEEKEND_ONLY`, arrive 10:15 | Weekend calendar filtering |
+
+## 3. Personal experience
+
+Real trips the project owner makes, added 2026-11-26, with IDs `PER-01` to `PER-10`. For now they use the same three files and four OTP-based checks as the frozen NYC cases.
+
+**Planned change:** the personal trips will move from OTP comparison to **hard-coded, real-life-tested solutions** supplied by the project owner. The expected trains, times, and walks will come from personal experience of making these trips. The test format will be defined when those solutions are provided; until then the OTP-based results below stand.
+
+| Place | Coordinates | Source |
+|---|---|---|
+| Lawrence Woodmere Academy | 40.634872, −73.714033 | 336 Woodmere Blvd, Woodmere (OSM address point) |
+| Yeshiva University (Wilf campus) | 40.850971, −73.929189 | Mendel Gottesman Library, 2520 Amsterdam Ave (OSM) |
+| PwC | 40.752738, −73.980267 | 300 Madison Ave, New York 10017, the PwC New York office (OSM building) |
+| Gourmet Glatt Woodmere | 40.634463, −73.710193 | 1030 Railroad Ave, Woodmere 11598 (OSM address point) |
+| Morgan Stanley | 40.702357, −74.012161 | 1 New York Plaza, New York 10004 (OSM address point) |
+
+Weekday trips use Thursday 2026-08-13; the weekend return uses Sunday 2026-08-16. Both are inside the frozen LIRR calendar, which ends 2026-09-07.
+
+| Case | When | Trip | Cautious OTP | Minimal OTP | SprintWise | Status |
+|---|---|---|---|---|---|---|
+| `PER-01` | Thu 08-13 07:30 | Lawrence Woodmere Academy → Yeshiva University | 09:23:42 | 09:23:42 | 09:18:17 | Pass (allowance 420 s) |
+| `PER-02` | Thu 08-13 15:30 | Lawrence Woodmere Academy → Yeshiva University | 17:55:42 | 17:51:42 | 17:49:47 | Pass |
+| `PER-03` | Thu 08-13 17:00 | Yeshiva University → Lawrence Woodmere Academy | 19:07:18 | 19:07:18 | 18:48:27 | Pass (allowance 1200 s) |
+| `PER-04` | Sun 08-16 20:00 | Yeshiva University → Lawrence Woodmere Academy | 22:30:18 | 22:30:18 | 22:32:27 | **Known failure:** 129 s later than cautious |
+| `PER-05` | Thu 08-13 18:00 | PwC → Gourmet Glatt Woodmere | 19:24:35 | 19:07:35 | 19:08:39 | Pass |
+| `PER-06` | Thu 08-13 21:00 | PwC → Gourmet Glatt Woodmere | 22:16:35 | 22:16:35 | 22:17:39 | **Known failure:** 64 s later than cautious |
+| `PER-07` | Thu 08-13 07:15 | Gourmet Glatt Woodmere → PwC | 08:25:32 | 08:19:32 | 08:41:35 | **Known failure:** 963 s later than cautious |
+| `PER-08` | Thu 08-13 08:30 | Gourmet Glatt Woodmere → PwC | 09:45:32 | 09:45:32 | 09:45:35 | **Known failure:** 3 s later than cautious |
+| `PER-09` | Thu 08-13 07:30 | Yeshiva University → Morgan Stanley (1 New York Plaza) | 08:32:26 | 08:28:56 | 08:27:39 | Pass |
+| `PER-10` | Thu 08-13 08:30 | Yeshiva University → Morgan Stanley (1 New York Plaza) | 09:32:26 | 09:28:56 | 09:27:39 | Pass |
+
+**Known failures (owner decision 2026-11-26: no exceptions).** PER-04, PER-06, PER-07, and PER-08 are later than cautious OTP. They are left failing, so `mvn verify -Preal-door-to-door`, and `GoldenFixtureIntegrityTest` in `mvn test`, fail until Phase 4.3/4.4 fix how walks start and end at stations. Every cause has been verified:
+
+- **The provisional 60 s station allowance also applies at open-air LIRR platforms.** In PER-07 it makes SprintWise reach Woodmere at 07:22:39 and miss the 07:22 train that OTP catches (a 16 min penalty). It also explains PER-06 (+64 s) and PER-08 (+3 s at Grand Central Madison).
+- **GraphHopper joins the Woodmere LIRR stop to a street about 100 m further than OTP's platform link** (PER-04, +129 s, and part of PER-06).
+
+**Earlier than minimal OTP, with verified reasons:**
+
+- **PER-01.** OTP applies the MTA's 180 s station-wide 96 St rule to a same-platform 3 → 1 change.
+- **PER-03.** OTP has no usable link between the Grand Central subway and Grand Central Madison; SprintWise's 520 s via the S shuttle still needs calibrating for that deep station.
 
 ## How these become executable
 

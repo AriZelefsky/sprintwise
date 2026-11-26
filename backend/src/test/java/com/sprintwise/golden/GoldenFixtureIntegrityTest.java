@@ -75,8 +75,11 @@ class GoldenFixtureIntegrityTest {
     void normalizedRealBaselineContainsAllStableCaseIds() throws Exception {
         String baseline = Files.readString(resource("golden/otp-real-baseline.json"));
 
-        for (int i = 1; i <= 10; i++) {
+        for (int i = 1; i <= 22; i++) {
             assertTrue(baseline.contains(String.format("\"id\": \"NYC-%02d\"", i)));
+        }
+        for (int i = 1; i <= 10; i++) {
+            assertTrue(baseline.contains(String.format("\"id\": \"PER-%02d\"", i)), "personal-experience case");
         }
     }
 
@@ -99,7 +102,10 @@ class GoldenFixtureIntegrityTest {
             OffsetDateTime reviewed = OffsetDateTime.parse(review.path("arrival").asText());
             assertTrue(!minimal.isAfter(cautious), id + ": minimal OTP must not arrive after cautious OTP");
             assertTrue(!reviewed.isAfter(cautious), id + ": a reviewed result may never be later than cautious OTP");
-            assertTrue(review.path("transitRouteIds").size() > 0, id + ": reviewed routes missing");
+            assertTrue(
+                review.path("transitRouteIds").isArray(),
+                id + ": reviewed routes missing (an empty list means walk only)"
+            );
             assertTrue(!review.path("review").asText().isBlank(), id + ": review note missing");
             if (review.has("minimalBandAllowanceSeconds")) {
                 assertTrue(

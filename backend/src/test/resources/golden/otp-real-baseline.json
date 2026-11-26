@@ -75,6 +75,182 @@
       "origin": { "lat": 40.80808613, "lon": -73.10594023 },
       "destination": { "lat": 40.755290, "lon": -73.987495 },
       "expected": { "status": "FOUND", "start": "08:23:00", "end": "09:53:00", "transfers": 1, "legs": ["RAIL", "WALK", "SUBWAY:2"] }
+    },
+    {
+      "id": "NYC-11",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "purpose": "LIRR to Manhattan with a subway connection: Grand Central Madison or Penn, then the subway to Union Sq",
+      "origin": { "lat": 40.76717491, "lon": -73.52853322 },
+      "destination": { "lat": 40.734673, "lon": -73.989951 },
+      "expected": { "status": "FOUND", "start": "08:03:00", "end": "09:11:06", "transfers": 1, "legs": ["RAIL", "WALK", "SUBWAY:N", "WALK"] }
+    },
+    {
+      "id": "NYC-12",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "purpose": "LIRR to Jamaica and the E/J/Z, or LIRR onward, to Court Sq",
+      "origin": { "lat": 40.70068942, "lon": -73.32405561 },
+      "destination": { "lat": 40.747846, "lon": -73.946 },
+      "expected": { "status": "FOUND", "start": "08:06:00", "end": "09:33:30", "transfers": 1, "legs": ["RAIL", "WALK", "SUBWAY:E"] }
+    },
+    {
+      "id": "NYC-13",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "purpose": "LIRR to Atlantic Terminal and the subway, or via Jamaica, to Borough Hall",
+      "origin": { "lat": 40.66151762, "lon": -73.70475875 },
+      "destination": { "lat": 40.693219, "lon": -73.989998 },
+      "expected": { "status": "FOUND", "start": "08:01:00", "end": "08:54:30", "transfers": 2, "legs": ["RAIL", "RAIL", "WALK", "SUBWAY:3"] }
+    },
+    {
+      "id": "NYC-14",
+      "departAt": "2026-09-07T08:00:00-04:00",
+      "purpose": "Labor Day: the NYC-01 trip when weekday service is removed and Sunday service added",
+      "origin": { "lat": 40.889248, "lon": -73.898583 },
+      "destination": { "lat": 40.75529, "lon": -73.987495 },
+      "expected": { "status": "FOUND", "start": "08:07:30", "end": "08:45:00", "transfers": 0, "legs": ["SUBWAY:1"] }
+    },
+    {
+      "id": "NYC-15",
+      "departAt": "2026-08-16T02:00:00-04:00",
+      "purpose": "Sunday overnight service pattern (no C; A runs local) from 155 St to Coney Island",
+      "origin": { "lat": 40.830518, "lon": -73.941514 },
+      "destination": { "lat": 40.577422, "lon": -73.981233 },
+      "expected": { "status": "FOUND", "start": "02:14:38", "end": "03:46:00", "transfers": 0, "legs": ["WALK", "SUBWAY:D"] }
+    },
+    {
+      "id": "NYC-16",
+      "departAt": "2026-08-13T10:00:00-04:00",
+      "purpose": "Rockaway branch split: A from Far Rockaway to Broad Channel, then the S to Rockaway Park",
+      "origin": { "lat": 40.603995, "lon": -73.755405 },
+      "destination": { "lat": 40.580903, "lon": -73.835592 },
+      "expected": { "status": "FOUND", "start": "10:09:00", "end": "10:50:30", "transfers": 1, "legs": ["SUBWAY:A", "SUBWAY:S"] }
+    },
+    {
+      "id": "NYC-17",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "purpose": "Origin about 900 m from the nearest station (Kew Gardens Hills), inside the 1,000 m access limit",
+      "origin": { "lat": 40.7216, "lon": -73.826 },
+      "destination": { "lat": 40.75529, "lon": -73.987495 },
+      "expected": { "status": "FOUND", "start": "08:00:59", "end": "08:51:33", "transfers": 0, "legs": ["WALK", "SUBWAY:F", "WALK"] }
+    },
+    {
+      "id": "NYC-18",
+      "departAt": "2026-08-13T12:00:00-04:00",
+      "purpose": "Short trip where walking all the way wins (Grand Central to Bryant Park)",
+      "origin": { "lat": 40.7527, "lon": -73.9772 },
+      "destination": { "lat": 40.7536, "lon": -73.9832 },
+      "expected": { "status": "FOUND", "start": "12:00:00", "end": "12:09:16", "transfers": 0, "legs": ["WALK"] }
+    },
+    {
+      "id": "NYC-19",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "purpose": "Cross-platform change at Queensboro Plaza (N/W to 7, MTA 0 s rule) under the transfer floor",
+      "origin": { "lat": 40.775036, "lon": -73.912034 },
+      "destination": { "lat": 40.74563, "lon": -73.902984 },
+      "expected": { "status": "FOUND", "start": "08:04:30", "end": "08:30:30", "transfers": 1, "legs": ["SUBWAY:W", "SUBWAY:7"] }
+    },
+    {
+      "id": "NYC-20",
+      "departAt": "2026-08-15T10:00:00-04:00",
+      "purpose": "Saturday G train through Brooklyn (Greenpoint Av to Church Av)",
+      "origin": { "lat": 40.731352, "lon": -73.954449 },
+      "destination": { "lat": 40.644041, "lon": -73.979678 },
+      "expected": { "status": "FOUND", "start": "10:10:30", "end": "10:41:30", "transfers": 0, "legs": ["SUBWAY:G"] }
+    },
+    {
+      "id": "NYC-21",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "purpose": "LIRR to Penn, street transfer to the 8 Av A/C/E, to 14 St",
+      "origin": { "lat": 40.74034743, "lon": -73.64086293 },
+      "destination": { "lat": 40.740893, "lon": -74.00169 },
+      "expected": { "status": "FOUND", "start": "08:19:00", "end": "09:12:00", "transfers": 1, "legs": ["RAIL", "WALK", "SUBWAY:E"] }
+    },
+    {
+      "id": "NYC-22",
+      "departAt": "2026-08-13T17:30:00-04:00",
+      "purpose": "PM peak 6 from Pelham Bay Park to Brooklyn Bridge-City Hall",
+      "origin": { "lat": 40.852462, "lon": -73.828121 },
+      "destination": { "lat": 40.713065, "lon": -74.004131 },
+      "expected": { "status": "FOUND", "start": "17:37:00", "end": "18:40:30", "transfers": 0, "legs": ["SUBWAY:6"] }
+    },
+    {
+      "id": "PER-01",
+      "departAt": "2026-08-13T07:30:00-04:00",
+      "purpose": "Personal experience: Lawrence Woodmere Academy (336 Woodmere Blvd, Woodmere) to Yeshiva University (Washington Heights), weekday morning",
+      "origin": { "lat": 40.634872, "lon": -73.714033 },
+      "destination": { "lat": 40.850971, "lon": -73.929189 },
+      "expected": { "status": "FOUND", "start": "07:38:42", "end": "09:23:42", "transfers": 2, "legs": ["WALK", "RAIL", "RAIL", "WALK", "SUBWAY:1", "WALK"] }
+    },
+    {
+      "id": "PER-02",
+      "departAt": "2026-08-13T15:30:00-04:00",
+      "purpose": "Personal experience: Lawrence Woodmere Academy to Yeshiva University, weekday afternoon",
+      "origin": { "lat": 40.634872, "lon": -73.714033 },
+      "destination": { "lat": 40.850971, "lon": -73.929189 },
+      "expected": { "status": "FOUND", "start": "16:11:42", "end": "17:55:42", "transfers": 2, "legs": ["WALK", "RAIL", "RAIL", "WALK", "SUBWAY:1", "WALK"] }
+    },
+    {
+      "id": "PER-03",
+      "departAt": "2026-08-13T17:00:00-04:00",
+      "purpose": "Personal experience: Yeshiva University to Lawrence Woodmere Academy, weekday evening",
+      "origin": { "lat": 40.850971, "lon": -73.929189 },
+      "destination": { "lat": 40.634872, "lon": -73.714033 },
+      "expected": { "status": "FOUND", "start": "17:26:48", "end": "19:07:18", "transfers": 1, "legs": ["WALK", "SUBWAY:1", "WALK", "RAIL", "WALK"] }
+    },
+    {
+      "id": "PER-04",
+      "departAt": "2026-08-16T20:00:00-04:00",
+      "purpose": "Personal experience: Yeshiva University to Lawrence Woodmere Academy, Sunday evening",
+      "origin": { "lat": 40.850971, "lon": -73.929189 },
+      "destination": { "lat": 40.634872, "lon": -73.714033 },
+      "expected": { "status": "FOUND", "start": "20:38:48", "end": "22:30:18", "transfers": 1, "legs": ["WALK", "SUBWAY:1", "WALK", "RAIL", "WALK"] }
+    },
+    {
+      "id": "PER-05",
+      "departAt": "2026-08-13T18:00:00-04:00",
+      "purpose": "Personal experience: PwC, 300 Madison Ave (42 St) to Gourmet Glatt, 1030 Railroad Ave, Woodmere, after work",
+      "origin": { "lat": 40.752738, "lon": -73.980267 },
+      "destination": { "lat": 40.634463, "lon": -73.710193 },
+      "expected": { "status": "FOUND", "start": "18:26:28", "end": "19:24:35", "transfers": 0, "legs": ["WALK", "RAIL", "WALK"] }
+    },
+    {
+      "id": "PER-06",
+      "departAt": "2026-08-13T21:00:00-04:00",
+      "purpose": "Personal experience: PwC 300 Madison Ave to Gourmet Glatt Woodmere, late evening",
+      "origin": { "lat": 40.752738, "lon": -73.980267 },
+      "destination": { "lat": 40.634463, "lon": -73.710193 },
+      "expected": { "status": "FOUND", "start": "21:14:28", "end": "22:16:35", "transfers": 0, "legs": ["WALK", "RAIL", "WALK"] }
+    },
+    {
+      "id": "PER-07",
+      "departAt": "2026-08-13T07:15:00-04:00",
+      "purpose": "Personal experience: Gourmet Glatt Woodmere to PwC 300 Madison Ave, early morning",
+      "origin": { "lat": 40.634463, "lon": -73.710193 },
+      "destination": { "lat": 40.752738, "lon": -73.980267 },
+      "expected": { "status": "FOUND", "start": "07:15:25", "end": "08:25:32", "transfers": 1, "legs": ["WALK", "RAIL", "RAIL", "WALK"] }
+    },
+    {
+      "id": "PER-08",
+      "departAt": "2026-08-13T08:30:00-04:00",
+      "purpose": "Personal experience: Gourmet Glatt Woodmere to PwC 300 Madison Ave, morning peak",
+      "origin": { "lat": 40.634463, "lon": -73.710193 },
+      "destination": { "lat": 40.752738, "lon": -73.980267 },
+      "expected": { "status": "FOUND", "start": "08:40:25", "end": "09:45:32", "transfers": 1, "legs": ["WALK", "RAIL", "RAIL", "WALK"] }
+    },
+    {
+      "id": "PER-09",
+      "departAt": "2026-08-13T07:30:00-04:00",
+      "purpose": "Personal experience: Yeshiva University to Morgan Stanley, 1 New York Plaza (bottom of Manhattan), early morning",
+      "origin": { "lat": 40.850971, "lon": -73.929189 },
+      "destination": { "lat": 40.702357, "lon": -74.012161 },
+      "expected": { "status": "FOUND", "start": "07:30:18", "end": "08:32:26", "transfers": 0, "legs": ["WALK", "SUBWAY:1", "WALK"] }
+    },
+    {
+      "id": "PER-10",
+      "departAt": "2026-08-13T08:30:00-04:00",
+      "purpose": "Personal experience: Yeshiva University to Morgan Stanley, 1 New York Plaza, morning peak",
+      "origin": { "lat": 40.850971, "lon": -73.929189 },
+      "destination": { "lat": 40.702357, "lon": -74.012161 },
+      "expected": { "status": "FOUND", "start": "08:30:48", "end": "09:32:26", "transfers": 0, "legs": ["WALK", "SUBWAY:1", "WALK"] }
     }
   ]
 }
