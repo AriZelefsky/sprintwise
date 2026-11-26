@@ -1,0 +1,212 @@
+package com.sprintwise.config;
+
+import java.nio.file.Path;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+/**
+ * Pedestrian routing and transfer configuration ({@code sprintwise.walking.*}).
+ *
+ * <p>Straight-line limits only choose candidates cheaply; the routed GraphHopper
+ * length must then fit inside the matching {@code *PathMeters} limit.</p>
+ */
+@ConfigurationProperties(prefix = "sprintwise.walking")
+public final class WalkingProperties {
+
+    /** When false, no GraphHopper graph is loaded and coordinate requests fail with 503. */
+    private boolean enabled = true;
+    private Path osmPath = Path.of("../data/nyc-metro.osm.pbf");
+    /** Derived GraphHopper cache; built once from {@link #osmPath}, never part of the frozen snapshot. */
+    private Path graphCachePath = Path.of("../data/graphhopper-foot");
+
+    /** Default user walking speed. 1.33 m/s matches OTP's default, which keeps golden comparisons fair. */
+    private double defaultSpeedMetersPerSecond = 1.33;
+
+    private double maxAccessMeters = 1_000;
+    private double maxAccessPathMeters = 1_600;
+    private double maxEgressMeters = 1_000;
+    private double maxEgressPathMeters = 1_600;
+    /** Street transfers are considered between stations at most this far apart in a straight line. */
+    private double maxTransferMeters = 500;
+    private double maxTransferPathMeters = 800;
+    /** A walk-only itinerary is offered when origin and destination are at most this far apart. */
+    private double maxDirectWalkMeters = 3_000;
+
+    /**
+     * The walking speed assumed by GTFS {@code min_transfer_time}. A published
+     * transfer time becomes an equivalent distance (seconds times this speed), so a
+     * faster or slower user scales it like any other walk.
+     */
+    private double gtfsReferenceSpeedMetersPerSecond = 1.33;
+    /** Platform change inside one parent station when GTFS publishes no rule (at the reference speed). */
+    private int defaultInStationTransferSeconds = 120;
+
+    /**
+     * Minimum time to step off one vehicle and onto another at the same stop when GTFS
+     * names no time for that stop (at the reference speed). Zero reproduces the
+     * Stage 2 rule that a departure in the same second as the arrival is catchable.
+     */
+    private int defaultSameStopReboardSeconds = 60;
+
+    /**
+     * Provisional fixed time for stairs and fare control at each station end of a
+     * street walk: added once to access and egress walks (unless the endpoint is the
+     * station itself, i.e. a routed walk under 1 m) and twice to street transfers
+     * between different stations. Not scaled by walking speed. To be
+     * replaced by entrance-level modeling (ROUTING-PLAN Phase 4).
+     */
+    private int stationEntryExitSeconds = 60;
+
+    /**
+     * Provisional fixed floor on every change of vehicle, walked or same-stop,
+     * including GTFS rules of 0 s. Timed (held) transfers are exempt.
+     */
+    private int minimumTransferSeconds = 30;
+
+    /** Snaps farther than this from the street graph are reported as warnings. */
+    private double snapWarningMeters = 50;
+    private int footpathCacheEntries = 200_000;
+
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public Path getOsmPath() {
+        return osmPath;
+    }
+
+    public void setOsmPath(Path osmPath) {
+        this.osmPath = osmPath;
+    }
+
+    public Path getGraphCachePath() {
+        return graphCachePath;
+    }
+
+    public void setGraphCachePath(Path graphCachePath) {
+        this.graphCachePath = graphCachePath;
+    }
+
+    public double getDefaultSpeedMetersPerSecond() {
+        return defaultSpeedMetersPerSecond;
+    }
+
+    public void setDefaultSpeedMetersPerSecond(double defaultSpeedMetersPerSecond) {
+        this.defaultSpeedMetersPerSecond = defaultSpeedMetersPerSecond;
+    }
+
+    public double getMaxAccessMeters() {
+        return maxAccessMeters;
+    }
+
+    public void setMaxAccessMeters(double maxAccessMeters) {
+        this.maxAccessMeters = maxAccessMeters;
+    }
+
+    public double getMaxAccessPathMeters() {
+        return maxAccessPathMeters;
+    }
+
+    public void setMaxAccessPathMeters(double maxAccessPathMeters) {
+        this.maxAccessPathMeters = maxAccessPathMeters;
+    }
+
+    public double getMaxEgressMeters() {
+        return maxEgressMeters;
+    }
+
+    public void setMaxEgressMeters(double maxEgressMeters) {
+        this.maxEgressMeters = maxEgressMeters;
+    }
+
+    public double getMaxEgressPathMeters() {
+        return maxEgressPathMeters;
+    }
+
+    public void setMaxEgressPathMeters(double maxEgressPathMeters) {
+        this.maxEgressPathMeters = maxEgressPathMeters;
+    }
+
+    public double getMaxTransferMeters() {
+        return maxTransferMeters;
+    }
+
+    public void setMaxTransferMeters(double maxTransferMeters) {
+        this.maxTransferMeters = maxTransferMeters;
+    }
+
+    public double getMaxTransferPathMeters() {
+        return maxTransferPathMeters;
+    }
+
+    public void setMaxTransferPathMeters(double maxTransferPathMeters) {
+        this.maxTransferPathMeters = maxTransferPathMeters;
+    }
+
+    public double getMaxDirectWalkMeters() {
+        return maxDirectWalkMeters;
+    }
+
+    public void setMaxDirectWalkMeters(double maxDirectWalkMeters) {
+        this.maxDirectWalkMeters = maxDirectWalkMeters;
+    }
+
+    public double getGtfsReferenceSpeedMetersPerSecond() {
+        return gtfsReferenceSpeedMetersPerSecond;
+    }
+
+    public void setGtfsReferenceSpeedMetersPerSecond(double gtfsReferenceSpeedMetersPerSecond) {
+        this.gtfsReferenceSpeedMetersPerSecond = gtfsReferenceSpeedMetersPerSecond;
+    }
+
+    public int getDefaultInStationTransferSeconds() {
+        return defaultInStationTransferSeconds;
+    }
+
+    public void setDefaultInStationTransferSeconds(int defaultInStationTransferSeconds) {
+        this.defaultInStationTransferSeconds = defaultInStationTransferSeconds;
+    }
+
+    public int getDefaultSameStopReboardSeconds() {
+        return defaultSameStopReboardSeconds;
+    }
+
+    public void setDefaultSameStopReboardSeconds(int defaultSameStopReboardSeconds) {
+        this.defaultSameStopReboardSeconds = defaultSameStopReboardSeconds;
+    }
+
+    public int getStationEntryExitSeconds() {
+        return stationEntryExitSeconds;
+    }
+
+    public void setStationEntryExitSeconds(int stationEntryExitSeconds) {
+        this.stationEntryExitSeconds = stationEntryExitSeconds;
+    }
+
+    public int getMinimumTransferSeconds() {
+        return minimumTransferSeconds;
+    }
+
+    public void setMinimumTransferSeconds(int minimumTransferSeconds) {
+        this.minimumTransferSeconds = minimumTransferSeconds;
+    }
+
+    public double getSnapWarningMeters() {
+        return snapWarningMeters;
+    }
+
+    public void setSnapWarningMeters(double snapWarningMeters) {
+        this.snapWarningMeters = snapWarningMeters;
+    }
+
+    public int getFootpathCacheEntries() {
+        return footpathCacheEntries;
+    }
+
+    public void setFootpathCacheEntries(int footpathCacheEntries) {
+        this.footpathCacheEntries = footpathCacheEntries;
+    }
+}
