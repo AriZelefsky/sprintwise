@@ -13,7 +13,8 @@ public enum GtfsDiagnosticCode {
     INVALID_SERVICE_CALENDAR("invalid_service_calendar"),
     INVALID_AGENCY_TIMEZONE("invalid_agency_timezone"),
     AMBIGUOUS_AGENCY_TIMEZONE("ambiguous_agency_timezone"),
-    UNSUPPORTED_CALENDAR_EXCEPTION("unsupported_calendar_exception");
+    UNSUPPORTED_CALENDAR_EXCEPTION("unsupported_calendar_exception"),
+    INVALID_TRANSFER("invalid_transfer");
 
     private final String wireValue;
 

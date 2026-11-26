@@ -10,6 +10,7 @@ import com.sprintwise.model.ServiceCalendar;
 import com.sprintwise.model.ServiceCalendarDate;
 import com.sprintwise.model.Stop;
 import com.sprintwise.model.StopTime;
+import com.sprintwise.model.TransferRule;
 import com.sprintwise.model.Trip;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +48,44 @@ public final class GtfsFeedValidator {
         validateStopReferences(stops, feedId);
         validateTripReferences(trips, routes.keySet(), serviceIds, feedId);
         validateStopTimes(feed.stopTimes(), trips, stops.keySet(), feedId);
+        validateTransfers(feed.transfers(), stops.keySet(), trips.keySet(), feedId);
+    }
+
+    /** Every transfer rule must reference stops (and trips, if qualified) in its own feed. */
+    private static void validateTransfers(
+        List<TransferRule> transfers,
+        Set<FeedScopedId> stopIds,
+        Set<FeedScopedId> tripIds,
+        String feedId
+    ) {
+        for (TransferRule rule : transfers) {
+            if (rule == null) {
+                throw missingReference(
+                    "transfers.txt", "transfer", UNSPECIFIED, "from_stop_id", UNSPECIFIED
+                );
+            }
+            String entityId = "from_stop_id=" + rule.fromStopId().id()
+                + ",to_stop_id=" + rule.toStopId().id();
+            requireExisting(rule.fromStopId(), stopIds, feedId, entityId, "from_stop_id");
+            requireExisting(rule.toStopId(), stopIds, feedId, entityId, "to_stop_id");
+            if (rule.isTripSpecific()) {
+                requireExisting(rule.fromTripId(), tripIds, feedId, entityId, "from_trip_id");
+                requireExisting(rule.toTripId(), tripIds, feedId, entityId, "to_trip_id");
+            }
+        }
+    }
+
+    private static void requireExisting(
+        FeedScopedId id,
+        Set<FeedScopedId> known,
+        String feedId,
+        String entityId,
+        String field
+    ) {
+        requireReferenceId(id, feedId, "transfers.txt", "transfer", entityId, field);
+        if (!known.contains(id)) {
+            throw missingReference("transfers.txt", "transfer", entityId, field, id.id());
+        }
     }
 
     private static Map<FeedScopedId, Stop> stops(GtfsFeed feed, String feedId) {

@@ -11,22 +11,37 @@ import com.sprintwise.model.ServiceCalendar;
 import com.sprintwise.model.ServiceCalendarDate;
 import com.sprintwise.model.Stop;
 import com.sprintwise.model.StopTime;
+import com.sprintwise.model.TransferRule;
+import com.sprintwise.model.TransferType;
 import com.sprintwise.model.Trip;
 import java.nio.file.Path;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.zone.ZoneRulesException;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.onebusaway.gtfs.model.AgencyAndId;
+import org.onebusaway.gtfs.model.Transfer;
 import org.onebusaway.gtfs.services.GtfsRelationalDao;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Copies parser-owned OneBusAway entities into immutable SprintWise models. */
 final class OneBusAwayGtfsMapper {
+
+    private static final Logger LOG = LoggerFactory.getLogger(OneBusAwayGtfsMapper.class);
+
+    private static final Comparator<TransferRule> TRANSFER_ORDER =
+        Comparator.comparing(TransferRule::fromStopId)
+            .thenComparing(TransferRule::toStopId)
+            .thenComparing(TransferRule::fromTripId, Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(TransferRule::toTripId, Comparator.nullsFirst(Comparator.naturalOrder()))
+            .thenComparing(TransferRule::type);
 
     GtfsFeed map(GtfsRelationalDao dao, String feedId, Path source) {
         ZoneId agencyZone = agencyZone(dao, source, feedId);
@@ -222,6 +237,8 @@ final class OneBusAwayGtfsMapper {
                 .thenComparing(ServiceCalendarDate::serviceId))
             .toList();
 
+        List<TransferRule> transfers = transfers(dao, feedId, source);
+
         return new GtfsFeed(
             feedId,
             agencyZone,
@@ -230,8 +247,137 @@ final class OneBusAwayGtfsMapper {
             trips,
             stopTimes,
             calendars,
-            calendarDates
+            calendarDates,
+            transfers
         );
+    }
+
+    /**
+     * Maps {@code transfers.txt}. Route-qualified rules ({@code from_route_id} /
+     * {@code to_route_id}) cannot be represented by stop- or trip-level rules
+     * without changing their meaning, so they are skipped with a warning rather
+     * than silently widened.
+     */
+    private static List<TransferRule> transfers(
+        GtfsRelationalDao dao,
+        String feedId,
+        Path source
+    ) {
+        var result = new ArrayList<TransferRule>();
+        int routeQualified = 0;
+        for (Transfer transfer : dao.getAllTransfers()) {
+            String entityId = transferEntityId(transfer);
+            if (transfer.getFromRoute() != null || transfer.getToRoute() != null) {
+                routeQualified++;
+                continue;
+            }
+            if (transfer.getFromStop() == null || transfer.getToStop() == null) {
+                throw OneBusAwayImportDiagnostics.missingReference(
+                    source,
+                    feedId,
+                    "transfers.txt",
+                    "transfer",
+                    entityId,
+                    transfer.getFromStop() == null ? "from_stop_id" : "to_stop_id",
+                    UNSPECIFIED
+                );
+            }
+            if ((transfer.getFromTrip() == null) != (transfer.getToTrip() == null)) {
+                throw invalidTransfer(
+                    source,
+                    feedId,
+                    entityId,
+                    "from_trip_id/to_trip_id",
+                    "Trip-specific transfers require both from_trip_id and to_trip_id"
+                );
+            }
+            TransferType type = TransferType.fromGtfsValue(transfer.getTransferType())
+                .orElseThrow(() -> invalidTransfer(
+                    source,
+                    feedId,
+                    entityId,
+                    "transfer_type",
+                    "Unsupported transfer_type " + transfer.getTransferType()
+                ));
+            Integer minTime = transfer.isMinTransferTimeSet()
+                ? transfer.getMinTransferTime()
+                : null;
+            if (minTime != null && minTime < 0) {
+                throw invalidTransfer(
+                    source,
+                    feedId,
+                    entityId,
+                    "min_transfer_time",
+                    "min_transfer_time must not be negative"
+                );
+            }
+            if (type == TransferType.MINIMUM_TIME && minTime == null) {
+                throw invalidTransfer(
+                    source,
+                    feedId,
+                    entityId,
+                    "min_transfer_time",
+                    "transfer_type 2 requires min_transfer_time"
+                );
+            }
+            result.add(new TransferRule(
+                scoped(feedId, transfer.getFromStop().getId(), source, "transfers.txt",
+                    "transfer", entityId, "from_stop_id"),
+                scoped(feedId, transfer.getToStop().getId(), source, "transfers.txt",
+                    "transfer", entityId, "to_stop_id"),
+                transfer.getFromTrip() == null ? null : scoped(feedId,
+                    transfer.getFromTrip().getId(), source, "transfers.txt", "transfer",
+                    entityId, "from_trip_id"),
+                transfer.getToTrip() == null ? null : scoped(feedId,
+                    transfer.getToTrip().getId(), source, "transfers.txt", "transfer",
+                    entityId, "to_trip_id"),
+                type,
+                minTime
+            ));
+        }
+        if (routeQualified > 0) {
+            LOG.warn(
+                "Skipped {} route-qualified transfers.txt rules in feed {}; "
+                    + "route-level transfer rules are not yet supported",
+                routeQualified,
+                feedId
+            );
+        }
+        result.sort(TRANSFER_ORDER);
+        return List.copyOf(result);
+    }
+
+    private static RuntimeException invalidTransfer(
+        Path source,
+        String feedId,
+        String entityId,
+        String field,
+        String detail
+    ) {
+        return OneBusAwayImportDiagnostics.failure(
+            source,
+            feedId,
+            GtfsDiagnosticCode.INVALID_TRANSFER,
+            "transfers.txt",
+            "transfer",
+            entityId,
+            field,
+            UNSPECIFIED,
+            detail
+        );
+    }
+
+    private static String transferEntityId(Transfer transfer) {
+        String from = transfer.getFromStop() == null ? UNSPECIFIED : raw(transfer.getFromStop().getId());
+        String to = transfer.getToStop() == null ? UNSPECIFIED : raw(transfer.getToStop().getId());
+        String entityId = "from_stop_id=" + from + ",to_stop_id=" + to;
+        if (transfer.getFromTrip() != null || transfer.getToTrip() != null) {
+            entityId += ",from_trip_id="
+                + (transfer.getFromTrip() == null ? UNSPECIFIED : raw(transfer.getFromTrip().getId()))
+                + ",to_trip_id="
+                + (transfer.getToTrip() == null ? UNSPECIFIED : raw(transfer.getToTrip().getId()));
+        }
+        return entityId;
     }
 
     private static PickupDropOffType pickupDropOffType(
