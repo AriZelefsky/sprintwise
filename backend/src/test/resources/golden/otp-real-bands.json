@@ -1,0 +1,277 @@
+{
+  "description": "Two OTP 2.9 reference runs bracketing SprintWise's no-sprint arrival (see scripts/otp-golden-references.py and docs/golden-queries.md)",
+  "otpVersion": "2.9.0",
+  "timezone": "America/New_York",
+  "generatedAt": "2026-11-26",
+  "walkSpeedMetersPerSecond": 1.33,
+  "profiles": {
+    "cautious": "OTP stock preferences (no preferences sent)",
+    "minimal": {
+      "street": {
+        "walk": {
+          "speed": 1.33,
+          "reluctance": 1.0,
+          "boardCost": 0
+        }
+      },
+      "transit": {
+        "transfer": {
+          "slack": "PT0S",
+          "cost": 0
+        },
+        "board": {
+          "waitReluctance": 1.0
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "NYC-01",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "cautious": {
+        "start": "2026-08-13T08:02:00-04:00",
+        "end": "2026-08-13T08:43:00-04:00",
+        "transfers": 0,
+        "legs": [
+          "SUBWAY:1"
+        ],
+        "itinerariesReturned": 10
+      },
+      "minimal": {
+        "start": "2026-08-13T08:02:00-04:00",
+        "end": "2026-08-13T08:41:30-04:00",
+        "transfers": 1,
+        "legs": [
+          "SUBWAY:1",
+          "SUBWAY:2"
+        ],
+        "itinerariesReturned": 16
+      }
+    },
+    {
+      "id": "NYC-02",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "cautious": {
+        "start": "2026-08-13T08:05:30-04:00",
+        "end": "2026-08-13T08:54:00-04:00",
+        "transfers": 1,
+        "legs": [
+          "SUBWAY:7X",
+          "WALK",
+          "SUBWAY:E"
+        ],
+        "itinerariesReturned": 14
+      },
+      "minimal": {
+        "start": "2026-08-13T08:05:30-04:00",
+        "end": "2026-08-13T08:54:00-04:00",
+        "transfers": 1,
+        "legs": [
+          "SUBWAY:7X",
+          "WALK",
+          "SUBWAY:E"
+        ],
+        "itinerariesReturned": 13
+      }
+    },
+    {
+      "id": "NYC-03",
+      "departAt": "2026-08-13T10:00:00-04:00",
+      "cautious": {
+        "start": "2026-08-13T10:03:00-04:00",
+        "end": "2026-08-13T11:39:00-04:00",
+        "transfers": 3,
+        "legs": [
+          "SUBWAY:Q",
+          "SUBWAY:B",
+          "SUBWAY:F",
+          "WALK",
+          "SUBWAY:7"
+        ],
+        "itinerariesReturned": 15
+      },
+      "minimal": {
+        "start": "2026-08-13T10:02:30-04:00",
+        "end": "2026-08-13T11:39:00-04:00",
+        "transfers": 1,
+        "legs": [
+          "SUBWAY:N",
+          "SUBWAY:7"
+        ],
+        "itinerariesReturned": 18
+      }
+    },
+    {
+      "id": "NYC-04",
+      "departAt": "2026-08-13T10:00:00-04:00",
+      "cautious": {
+        "start": "2026-08-13T10:09:00-04:00",
+        "end": "2026-08-13T11:47:12-04:00",
+        "transfers": 1,
+        "legs": [
+          "SUBWAY:S",
+          "SUBWAY:A",
+          "WALK"
+        ],
+        "itinerariesReturned": 4
+      },
+      "minimal": {
+        "start": "2026-08-13T10:09:00-04:00",
+        "end": "2026-08-13T11:26:12-04:00",
+        "transfers": 1,
+        "legs": [
+          "SUBWAY:S",
+          "SUBWAY:A",
+          "WALK"
+        ],
+        "itinerariesReturned": 4
+      }
+    },
+    {
+      "id": "NYC-05",
+      "departAt": "2026-08-15T10:00:00-04:00",
+      "cautious": {
+        "start": "2026-08-15T10:02:05-04:00",
+        "end": "2026-08-15T11:07:01-04:00",
+        "transfers": 1,
+        "legs": [
+          "WALK",
+          "SUBWAY:1",
+          "SUBWAY:2",
+          "WALK"
+        ],
+        "itinerariesReturned": 13
+      },
+      "minimal": {
+        "start": "2026-08-15T10:02:05-04:00",
+        "end": "2026-08-15T11:07:01-04:00",
+        "transfers": 1,
+        "legs": [
+          "WALK",
+          "SUBWAY:1",
+          "SUBWAY:2",
+          "WALK"
+        ],
+        "itinerariesReturned": 17
+      }
+    },
+    {
+      "id": "NYC-06",
+      "departAt": "2026-08-15T00:05:00-04:00",
+      "cautious": {
+        "start": "2026-08-15T00:13:00-04:00",
+        "end": "2026-08-15T00:43:00-04:00",
+        "transfers": 0,
+        "legs": [
+          "SUBWAY:L"
+        ],
+        "itinerariesReturned": 5
+      },
+      "minimal": {
+        "start": "2026-08-15T00:13:00-04:00",
+        "end": "2026-08-15T00:43:00-04:00",
+        "transfers": 0,
+        "legs": [
+          "SUBWAY:L"
+        ],
+        "itinerariesReturned": 5
+      }
+    },
+    {
+      "id": "NYC-07",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "cautious": {
+        "start": "2026-08-13T08:05:00-04:00",
+        "end": "2026-08-13T08:26:00-04:00",
+        "transfers": 0,
+        "legs": [
+          "RAIL"
+        ],
+        "itinerariesReturned": 5
+      },
+      "minimal": {
+        "start": "2026-08-13T08:05:00-04:00",
+        "end": "2026-08-13T08:26:00-04:00",
+        "transfers": 0,
+        "legs": [
+          "RAIL"
+        ],
+        "itinerariesReturned": 5
+      }
+    },
+    {
+      "id": "NYC-08",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "cautious": {
+        "start": "2026-08-13T08:24:00-04:00",
+        "end": "2026-08-13T09:16:00-04:00",
+        "transfers": 0,
+        "legs": [
+          "RAIL"
+        ],
+        "itinerariesReturned": 2
+      },
+      "minimal": {
+        "start": "2026-08-13T08:24:00-04:00",
+        "end": "2026-08-13T09:16:00-04:00",
+        "transfers": 0,
+        "legs": [
+          "RAIL"
+        ],
+        "itinerariesReturned": 3
+      }
+    },
+    {
+      "id": "NYC-09",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "searchWindowSeconds": 21600,
+      "cautious": {
+        "start": "2026-08-13T11:29:00-04:00",
+        "end": "2026-08-13T14:53:00-04:00",
+        "transfers": 1,
+        "legs": [
+          "RAIL",
+          "RAIL"
+        ],
+        "itinerariesReturned": 1
+      },
+      "minimal": {
+        "start": "2026-08-13T11:29:00-04:00",
+        "end": "2026-08-13T14:53:00-04:00",
+        "transfers": 1,
+        "legs": [
+          "RAIL",
+          "RAIL"
+        ],
+        "itinerariesReturned": 1
+      }
+    },
+    {
+      "id": "NYC-10",
+      "departAt": "2026-08-13T08:00:00-04:00",
+      "cautious": {
+        "start": "2026-08-13T08:23:00-04:00",
+        "end": "2026-08-13T09:53:00-04:00",
+        "transfers": 1,
+        "legs": [
+          "RAIL",
+          "WALK",
+          "SUBWAY:2"
+        ],
+        "itinerariesReturned": 3
+      },
+      "minimal": {
+        "start": "2026-08-13T08:23:00-04:00",
+        "end": "2026-08-13T09:51:00-04:00",
+        "transfers": 1,
+        "legs": [
+          "RAIL",
+          "WALK",
+          "SUBWAY:3"
+        ],
+        "itinerariesReturned": 4
+      }
+    }
+  ]
+}

@@ -1,0 +1,112 @@
+{
+  "description": "Reviewed SprintWise door-to-door results for the frozen NYC golden queries (no sprint). Change only after reviewing the difference; see docs/golden-queries.md.",
+  "reviewedAt": "2026-11-26",
+  "walkSpeedMetersPerSecond": 1.33,
+  "maxRounds": 6,
+  "settings": "Production WalkingProperties defaults: stationEntryExitSeconds 60, minimumTransferSeconds 30, defaultSameStopReboardSeconds 60, defaultInStationTransferSeconds 120, gtfsReferenceSpeedMetersPerSecond 1.33",
+  "arrivalToleranceSeconds": 60,
+  "minimalBandDefaultMargin": {
+    "minimumSeconds": 120,
+    "fractionOfTrip": 0.03
+  },
+  "cases": [
+    {
+      "id": "NYC-01",
+      "arrival": "2026-08-13T08:41:30-04:00",
+      "transitRouteIds": [
+        "mta:1",
+        "mta:2"
+      ],
+      "review": "1 local to 2 express at 96 St (same stop 120S, 60 s same-stop change). Equals minimal OTP."
+    },
+    {
+      "id": "NYC-02",
+      "arrival": "2026-08-13T08:46:00-04:00",
+      "transitRouteIds": [
+        "mta:7X",
+        "mta:E"
+      ],
+      "review": "7X to E via the MTA-published 74 St-Broadway -> Jackson Hts-Roosevelt Av transfer (180 s); boards the E with zero spare seconds.",
+      "minimalBandAllowanceSeconds": 540,
+      "allowanceReason": "OTP times this transfer at 267 s (MTA publishes 180 s), so it misses the 08:15 E and catches the 08:23."
+    },
+    {
+      "id": "NYC-03",
+      "arrival": "2026-08-13T11:34:00-04:00",
+      "transitRouteIds": [
+        "mta:Q",
+        "mta:B",
+        "mta:E",
+        "mta:7"
+      ],
+      "review": "Q to B at Brighton Beach, B to E at 7 Av (same GTFS stop D14N, exactly the 60 s same-stop change; the station has more than one level, so whether that is one platform needs checking), E to 7 via the MTA's 180 s Roosevelt Av -> 74 St transfer with 30 s to spare.",
+      "minimalBandAllowanceSeconds": 360,
+      "allowanceReason": "OTP times the Roosevelt Av -> 74 St transfer at 267 s (MTA publishes 180 s), so it cannot make the 11:16 7."
+    },
+    {
+      "id": "NYC-04",
+      "arrival": "2026-08-13T11:22:00-04:00",
+      "transitRouteIds": [
+        "mta:H",
+        "mta:A",
+        "mta:3"
+      ],
+      "review": "S to A at Broad Channel (same platform H04N, 4.5 min), A to 3 via the MTA's 180 s Fulton St transfer. Investigated in depth on 2026-11-26.",
+      "minimalBandAllowanceSeconds": 360,
+      "allowanceReason": "Cautious OTP stacks its 2 min slack on the MTA's 180 s Broad Channel rule and misses the 10:22:30 A; minimal OTP catches it but times the Fulton A -> 2/3 transfer at 377 s (MTA publishes 180 s)."
+    },
+    {
+      "id": "NYC-05",
+      "arrival": "2026-08-15T11:02:00-04:00",
+      "transitRouteIds": [
+        "mta:A",
+        "mta:Q"
+      ],
+      "review": "Saturday: A to 42 St-Port Authority, then the MTA's 300 s Port Authority -> Times Sq (R16) transfer to the Q.",
+      "minimalBandAllowanceSeconds": 360,
+      "allowanceReason": "OTP times transfers into Times Sq R16 at 364 s (127 -> R16, which the MTA publishes as 180 s), so its 1/2 or Q alternatives arrive later."
+    },
+    {
+      "id": "NYC-06",
+      "arrival": "2026-08-15T00:43:00-04:00",
+      "transitRouteIds": [
+        "mta:L"
+      ],
+      "review": "Direct L after midnight. Equals both OTP runs."
+    },
+    {
+      "id": "NYC-07",
+      "arrival": "2026-08-13T08:26:00-04:00",
+      "transitRouteIds": [
+        "lirr:10"
+      ],
+      "review": "Direct LIRR. Equals both OTP runs."
+    },
+    {
+      "id": "NYC-08",
+      "arrival": "2026-08-13T09:16:00-04:00",
+      "transitRouteIds": [
+        "lirr:6"
+      ],
+      "review": "Direct LIRR branch. Equals both OTP runs."
+    },
+    {
+      "id": "NYC-09",
+      "arrival": "2026-08-13T14:53:00-04:00",
+      "transitRouteIds": [
+        "lirr:5",
+        "lirr:1"
+      ],
+      "review": "Montauk to Penn with a 7 min change at Jamaica (clears the 300 s rule; the timed-transfer waiver is not needed). Equals both OTP runs."
+    },
+    {
+      "id": "NYC-10",
+      "arrival": "2026-08-13T09:51:00-04:00",
+      "transitRouteIds": [
+        "lirr:4",
+        "mta:3"
+      ],
+      "review": "LIRR to Penn, 325 m street walk plus the provisional 2 x 60 s station allowance to 34 St-Penn Station, then the 3 one stop. Equals minimal OTP."
+    }
+  ]
+}

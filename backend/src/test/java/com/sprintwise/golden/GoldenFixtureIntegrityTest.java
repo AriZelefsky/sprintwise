@@ -3,12 +3,17 @@ package com.sprintwise.golden;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.OffsetDateTime;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.Test;
@@ -73,6 +78,42 @@ class GoldenFixtureIntegrityTest {
         for (int i = 1; i <= 10; i++) {
             assertTrue(baseline.contains(String.format("\"id\": \"NYC-%02d\"", i)));
         }
+    }
+
+    @Test
+    void otpBandsAndReviewedSprintwiseResultsCoverEveryCaseConsistently() throws Exception {
+        var mapper = new ObjectMapper();
+        Map<String, JsonNode> baseline = byId(mapper.readTree(resource("golden/otp-real-baseline.json").toFile()));
+        Map<String, JsonNode> bands = byId(mapper.readTree(resource("golden/otp-real-bands.json").toFile()));
+        Map<String, JsonNode> expected = byId(
+            mapper.readTree(resource("golden/sprintwise-real-expected.json").toFile())
+        );
+
+        assertEquals(baseline.keySet(), bands.keySet(), "every case needs both OTP reference runs");
+        assertEquals(baseline.keySet(), expected.keySet(), "every case needs a reviewed SprintWise result");
+        for (String id : baseline.keySet()) {
+            JsonNode band = bands.get(id);
+            JsonNode review = expected.get(id);
+            OffsetDateTime cautious = OffsetDateTime.parse(band.path("cautious").path("end").asText());
+            OffsetDateTime minimal = OffsetDateTime.parse(band.path("minimal").path("end").asText());
+            OffsetDateTime reviewed = OffsetDateTime.parse(review.path("arrival").asText());
+            assertTrue(!minimal.isAfter(cautious), id + ": minimal OTP must not arrive after cautious OTP");
+            assertTrue(!reviewed.isAfter(cautious), id + ": a reviewed result may never be later than cautious OTP");
+            assertTrue(review.path("transitRouteIds").size() > 0, id + ": reviewed routes missing");
+            assertTrue(!review.path("review").asText().isBlank(), id + ": review note missing");
+            if (review.has("minimalBandAllowanceSeconds")) {
+                assertTrue(
+                    !review.path("allowanceReason").asText().isBlank(),
+                    id + ": every minimal-band allowance needs a written reason"
+                );
+            }
+        }
+    }
+
+    private static Map<String, JsonNode> byId(JsonNode document) {
+        var result = new HashMap<String, JsonNode>();
+        document.path("cases").forEach(node -> result.put(node.path("id").asText(), node));
+        return result;
     }
 
     private static int secondsAtSpeed(int meters, int metersPerSecond) {
