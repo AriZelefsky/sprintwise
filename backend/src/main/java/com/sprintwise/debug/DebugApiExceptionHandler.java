@@ -4,6 +4,7 @@ import com.sprintwise.gtfs.GtfsImportDiagnostic;
 import com.sprintwise.service.FeedUnavailableException;
 import com.sprintwise.service.UnknownFeedException;
 import com.sprintwise.service.UnknownTransitStopException;
+import com.sprintwise.walking.WalkingUnavailableException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -77,6 +78,16 @@ public final class DebugApiExceptionHandler {
             "Invalid debug request",
             "Request body must contain valid JSON with the expected field types",
             "malformed_json"
+        );
+    }
+
+    @ExceptionHandler(WalkingUnavailableException.class)
+    ProblemDetail walkingUnavailable(WalkingUnavailableException exception) {
+        return problem(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "Street walking unavailable",
+            exception.getMessage(),
+            "walking_unavailable"
         );
     }
 

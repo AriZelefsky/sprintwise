@@ -94,6 +94,16 @@ public final class RaptorNetwork {
         return patterns.get(patternIndex);
     }
 
+    /** Internal array for hot loops; callers in this package must not mutate it. */
+    int[] patternIndexArrayForStop(int stopIndex) {
+        return patternIndexesByStop[stopIndex];
+    }
+
+    /** True when at least one pattern serves the stop, so a rider can board or alight there. */
+    public boolean isServed(int stopIndex) {
+        return patternIndexesByStop[stopIndex].length > 0;
+    }
+
     public List<Integer> patternIndexesForStop(int stopIndex) {
         return Arrays.stream(patternIndexesByStop[stopIndex]).boxed().toList();
     }

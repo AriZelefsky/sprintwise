@@ -39,6 +39,7 @@ class RealMtaDebugApiIT {
 
     @DynamicPropertySource
     static void frozenMtaProperties(DynamicPropertyRegistry registry) {
+        registry.add("sprintwise.walking.enabled", () -> "false");
         registry.add("sprintwise.gtfs.feeds[0].id", () -> "mta");
         registry.add("sprintwise.gtfs.feeds[0].path", GTFS_PATH::toString);
         registry.add("sprintwise.gtfs.feeds[0].enabled", () -> "true");

@@ -4,16 +4,26 @@ import com.sprintwise.gtfs.GtfsLoader;
 import com.sprintwise.gtfs.onebusaway.OneBusAwayGtfsLoader;
 import com.sprintwise.raptor.RaptorNetwork;
 import com.sprintwise.raptor.RaptorNetworkBuilder;
+import com.sprintwise.raptor.RaptorTransferGraph;
+import com.sprintwise.service.JourneyPlanner;
 import com.sprintwise.service.RaptorRoutingService;
 import com.sprintwise.service.TransitFeedCatalog;
+import com.sprintwise.transfer.TransferGraphBuilder;
+import com.sprintwise.walking.CachingFootpathRouter;
+import com.sprintwise.walking.GraphHopperFootpathRouter;
+import com.sprintwise.walking.WalkingNetwork;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationPropertiesBinding;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties(GtfsProperties.class)
+@EnableConfigurationProperties({GtfsProperties.class, WalkingProperties.class})
 public class TransitConfiguration {
+
+    private static final Logger LOG = LoggerFactory.getLogger(TransitConfiguration.class);
 
     /** Static so it is registered before any {@code @ConfigurationProperties} bean binds. */
     @Bean
@@ -37,11 +47,63 @@ public class TransitConfiguration {
         return new RaptorNetworkBuilder().build(catalog);
     }
 
+    /**
+     * Loads (or, the first time, imports) the GraphHopper foot graph. A missing or
+     * broken OSM graph leaves walking unavailable instead of failing startup.
+     */
+    @Bean(destroyMethod = "close")
+    WalkingNetwork walkingNetwork(WalkingProperties walking) {
+        if (!walking.isEnabled()) {
+            return WalkingNetwork.unavailable("disabled by sprintwise.walking.enabled=false");
+        }
+        try {
+            var graphHopper = new GraphHopperFootpathRouter(
+                walking.getOsmPath(),
+                walking.getGraphCachePath()
+            );
+            return WalkingNetwork.available(
+                new CachingFootpathRouter(graphHopper, walking.getFootpathCacheEntries()),
+                graphHopper
+            );
+        } catch (RuntimeException exception) {
+            LOG.error("GraphHopper foot routing is unavailable: {}", exception.getMessage(), exception);
+            return WalkingNetwork.unavailable(exception.getMessage());
+        }
+    }
+
+    @Bean
+    RaptorTransferGraph raptorTransferGraph(
+        RaptorNetwork network,
+        WalkingNetwork walkingNetwork,
+        WalkingProperties walking
+    ) {
+        return new TransferGraphBuilder(TransferGraphBuilder.Settings.from(walking))
+            .build(network, walkingNetwork.router());
+    }
+
     @Bean
     RaptorRoutingService raptorRoutingService(
         TransitFeedCatalog catalog,
-        RaptorNetwork network
+        RaptorNetwork network,
+        RaptorTransferGraph transfers,
+        WalkingProperties walking
     ) {
-        return new RaptorRoutingService(catalog, network);
+        return new RaptorRoutingService(
+            catalog,
+            network,
+            transfers,
+            walking.getDefaultSpeedMetersPerSecond()
+        );
+    }
+
+    @Bean
+    JourneyPlanner journeyPlanner(
+        TransitFeedCatalog catalog,
+        RaptorNetwork network,
+        RaptorTransferGraph transfers,
+        WalkingNetwork walkingNetwork,
+        WalkingProperties walking
+    ) {
+        return new JourneyPlanner(catalog, network, transfers, walkingNetwork, walking);
     }
 }

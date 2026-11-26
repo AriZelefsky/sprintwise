@@ -4,6 +4,7 @@ import com.sprintwise.model.FeedScopedId;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
+import java.util.Optional;
 
 /** One user-readable transit leg on one exact scheduled trip occurrence. */
 public record RaptorTransitLeg(
@@ -19,7 +20,27 @@ public record RaptorTransitLeg(
     int scheduledArrivalSeconds,
     Instant departureInstant,
     Instant arrivalInstant
-) {
+) implements RaptorJourneyLeg {
+
+    @Override
+    public Instant startInstant() {
+        return departureInstant;
+    }
+
+    @Override
+    public Instant endInstant() {
+        return arrivalInstant;
+    }
+
+    @Override
+    public Optional<FeedScopedId> startStopId() {
+        return Optional.of(boardingStopId);
+    }
+
+    @Override
+    public Optional<FeedScopedId> endStopId() {
+        return Optional.of(alightingStopId);
+    }
 
     public RaptorTransitLeg {
         Objects.requireNonNull(tripId, "tripId");

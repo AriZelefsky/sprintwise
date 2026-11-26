@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.sprintwise.raptor.RaptorJourney;
 import com.sprintwise.raptor.RaptorSearchResult;
 import com.sprintwise.service.RaptorRoutingOutcome;
+import com.sprintwise.service.TransitFeedCatalog;
 import java.time.Instant;
 import java.util.List;
 
@@ -18,23 +19,25 @@ public record RaptorRouteDebugResponse(
     Integer winningRound,
     int numberOfBoardedTrips,
     int roundsAttempted,
-    List<RaptorTransitLegDebugResponse> legs
+    List<JourneyLegDebugResponse> legs
 ) {
 
-    static RaptorRouteDebugResponse from(RaptorRoutingOutcome outcome) {
+    static RaptorRouteDebugResponse from(RaptorRoutingOutcome outcome, TransitFeedCatalog names) {
         RaptorSearchResult result = outcome.searchResult();
         RaptorJourney journey = outcome.journey().orElse(null);
-        List<RaptorTransitLegDebugResponse> legs = journey == null
+        List<JourneyLegDebugResponse> legs = journey == null
             ? List.of()
-            : journey.legs().stream().map(RaptorTransitLegDebugResponse::from).toList();
+            : journey.legs().stream()
+                .map(leg -> JourneyLegDebugResponse.from(leg, names, false))
+                .toList();
         return new RaptorRouteDebugResponse(
-            result.origin().toString(),
-            result.destination().toString(),
+            result.originStopId().orElseThrow().toString(),
+            result.destinationStopId().orElseThrow().toString(),
             result.departureInstant(),
             result.destinationReachable(),
             journey == null ? null : journey.arrivalInstant(),
             result.winningRound().isEmpty() ? null : result.winningRound().getAsInt(),
-            legs.size(),
+            journey == null ? 0 : journey.numberOfBoardings(),
             result.completedTransitRounds(),
             legs
         );
@@ -47,9 +50,10 @@ public record RaptorRouteDebugResponse(
                 "Reachable RAPTOR JSON must include arrivalAt and winningRound"
             );
         }
-        if (numberOfBoardedTrips != legs.size()) {
+        long transitLegs = legs.stream().filter(leg -> "TRANSIT".equals(leg.mode())).count();
+        if (numberOfBoardedTrips != transitLegs) {
             throw new IllegalArgumentException(
-                "RAPTOR JSON boarded-trip count must equal its leg count"
+                "RAPTOR JSON boarded-trip count must equal its transit leg count"
             );
         }
     }

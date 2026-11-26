@@ -116,8 +116,8 @@ class RealRaptorRoundSearchIT {
         assertEquals(feedId, ride.tripId().feedId());
         assertEquals(feedId, ride.routeId().feedId());
         assertEquals(feedId, ride.serviceId().feedId());
-        assertEquals(result.origin(), label.predecessor().orElseThrow().stopId());
-        assertEquals(result.destination(), label.stopId());
+        assertEquals(result.originStopId().orElseThrow(), label.predecessor().orElseThrow().stopId());
+        assertEquals(result.destinationStopId().orElseThrow(), label.stopId());
         assertFalse(ride.departureInstant().isBefore(result.departureInstant()));
         assertFalse(ride.arrivalInstant().isBefore(ride.departureInstant()));
     }
@@ -128,18 +128,18 @@ class RealRaptorRoundSearchIT {
         RaptorRide ride
     ) {
         assertSame(result, journey.searchResult());
-        assertEquals(result.origin(), journey.origin());
-        assertEquals(result.destination(), journey.destination());
+        assertEquals(result.originStopId().orElseThrow(), journey.originStopId().orElseThrow());
+        assertEquals(result.destinationStopId().orElseThrow(), journey.destinationStopId().orElseThrow());
         assertEquals(result.departureInstant(), journey.requestedDepartureInstant());
         assertEquals(ride.arrivalInstant(), journey.arrivalInstant());
         assertEquals(1, journey.numberOfBoardings());
-        RaptorTransitLeg leg = journey.legs().getFirst();
+        RaptorTransitLeg leg = journey.transitLegs().getFirst();
         assertEquals(ride.tripId(), leg.tripId());
         assertEquals(ride.routeId(), leg.routeId());
         assertEquals(ride.serviceId(), leg.serviceId());
         assertEquals(ride.serviceDate(), leg.serviceDate());
-        assertEquals(result.origin(), leg.boardingStopId());
-        assertEquals(result.destination(), leg.alightingStopId());
+        assertEquals(result.originStopId().orElseThrow(), leg.boardingStopId());
+        assertEquals(result.destinationStopId().orElseThrow(), leg.alightingStopId());
         assertEquals(ride.boardingStopPosition(), leg.boardingStopPosition());
         assertEquals(ride.alightingStopPosition(), leg.alightingStopPosition());
         assertEquals(ride.departureSeconds(), leg.scheduledDepartureSeconds());
@@ -153,7 +153,7 @@ class RealRaptorRoundSearchIT {
         RaptorSearchResult result,
         RaptorJourney journey
     ) {
-        RaptorTransitLeg leg = journey.legs().getFirst();
+        RaptorTransitLeg leg = journey.transitLegs().getFirst();
         int markedStops = result.rounds().stream()
             .mapToInt(round -> round.markedStopIndexes().size())
             .sum();
@@ -163,7 +163,7 @@ class RealRaptorRoundSearchIT {
                 label,
                 leg.boardingStopId(),
                 leg.alightingStopId(),
-                journey.legs().size(),
+                journey.transitLegs().size(),
                 leg.tripId(),
                 leg.routeId(),
                 leg.serviceId(),

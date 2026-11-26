@@ -56,12 +56,12 @@ class RaptorRoundRouterTest {
         );
         RaptorJourney direct = reconstructor.reconstruct(directResult).orElseThrow();
         assertSame(directResult, direct.searchResult());
-        assertEquals(id("toy", "A"), direct.origin());
-        assertEquals(id("toy", "E"), direct.destination());
+        assertEquals(id("toy", "A"), direct.originStopId().orElseThrow());
+        assertEquals(id("toy", "E"), direct.destinationStopId().orElseThrow());
         assertEquals(query, direct.requestedDepartureInstant());
         assertEquals(localInstant(2026, 8, 17, 9, 0), direct.arrivalInstant());
         assertEquals(1, direct.numberOfBoardings());
-        RaptorTransitLeg directLeg = direct.legs().getFirst();
+        RaptorTransitLeg directLeg = direct.transitLegs().getFirst();
         assertEquals(id("toy", "DIRECT_FIVE"), directLeg.tripId());
         assertEquals(id("toy", "DIRECT"), directLeg.routeId());
         assertEquals(id("toy", "ALL"), directLeg.serviceId());
@@ -80,15 +80,15 @@ class RaptorRoundRouterTest {
         )).orElseThrow();
         assertEquals(
             List.of(id("toy", "LEG_1"), id("toy", "LEG_2")),
-            twoTrips.legs().stream().map(RaptorTransitLeg::tripId).toList()
+            twoTrips.transitLegs().stream().map(RaptorTransitLeg::tripId).toList()
         );
         assertEquals(
             List.of(id("toy", "LOCAL"), id("toy", "LOCAL")),
-            twoTrips.legs().stream().map(RaptorTransitLeg::routeId).toList()
+            twoTrips.transitLegs().stream().map(RaptorTransitLeg::routeId).toList()
         );
         assertEquals(
-            twoTrips.legs().get(0).alightingStopId(),
-            twoTrips.legs().get(1).boardingStopId()
+            twoTrips.transitLegs().get(0).alightingStopId(),
+            twoTrips.transitLegs().get(1).boardingStopId()
         );
 
         RaptorJourney threeTrips = reconstructor.reconstruct(router.route(
@@ -96,12 +96,12 @@ class RaptorRoundRouterTest {
         )).orElseThrow();
         assertEquals(
             List.of(id("toy", "LEG_1"), id("toy", "LEG_2"), id("toy", "LEG_3")),
-            threeTrips.legs().stream().map(RaptorTransitLeg::tripId).toList()
+            threeTrips.transitLegs().stream().map(RaptorTransitLeg::tripId).toList()
         );
         assertEquals(3, threeTrips.numberOfBoardings());
-        for (int index = 1; index < threeTrips.legs().size(); index++) {
-            RaptorTransitLeg previous = threeTrips.legs().get(index - 1);
-            RaptorTransitLeg current = threeTrips.legs().get(index);
+        for (int index = 1; index < threeTrips.transitLegs().size(); index++) {
+            RaptorTransitLeg previous = threeTrips.transitLegs().get(index - 1);
+            RaptorTransitLeg current = threeTrips.transitLegs().get(index);
             assertEquals(previous.alightingStopId(), current.boardingStopId());
             assertFalse(current.departureInstant().isBefore(previous.arrivalInstant()));
         }
@@ -119,17 +119,17 @@ class RaptorRoundRouterTest {
             )
         ).orElseThrow();
 
-        assertEquals(2, journey.legs().size());
+        assertEquals(2, journey.transitLegs().size());
         assertEquals(
             Duration.ofSeconds(60),
             Duration.between(
-                journey.legs().get(0).arrivalInstant(),
-                journey.legs().get(1).departureInstant()
+                journey.transitLegs().get(0).arrivalInstant(),
+                journey.transitLegs().get(1).departureInstant()
             )
         );
         assertEquals(
-            journey.legs().get(0).alightingStopId(),
-            journey.legs().get(1).boardingStopId()
+            journey.transitLegs().get(0).alightingStopId(),
+            journey.transitLegs().get(1).boardingStopId()
         );
     }
 
@@ -144,7 +144,7 @@ class RaptorRoundRouterTest {
             )
         ).orElseThrow();
 
-        RaptorTransitLeg nightLeg = night.legs().getFirst();
+        RaptorTransitLeg nightLeg = night.transitLegs().getFirst();
         assertEquals(id("mta", "NIGHT"), nightLeg.tripId());
         assertEquals(LocalDate.of(2026, 8, 13), nightLeg.serviceDate());
         assertEquals(86_700, nightLeg.scheduledDepartureSeconds());
@@ -159,7 +159,7 @@ class RaptorRoundRouterTest {
             id("edge", "A"), id("edge", "A"), query, 3
         );
         RaptorJourney same = reconstructor.reconstruct(sameResult).orElseThrow();
-        assertTrue(same.legs().isEmpty());
+        assertTrue(same.transitLegs().isEmpty());
         assertEquals(0, same.numberOfBoardings());
         assertEquals(query, same.arrivalInstant());
         assertSame(sameResult, same.searchResult());
@@ -168,7 +168,7 @@ class RaptorRoundRouterTest {
             id("edge", "ISOLATED"), id("edge", "T"), query, 3
         );
         assertTrue(reconstructor.reconstruct(unreachable).isEmpty());
-        assertThrows(UnsupportedOperationException.class, () -> night.legs().clear());
+        assertThrows(UnsupportedOperationException.class, () -> night.transitLegs().clear());
     }
 
     @Test
@@ -185,9 +185,9 @@ class RaptorRoundRouterTest {
             RaptorJourney journey = reconstructor.reconstruct(router.route(
                 id(feedId, "A"), id(feedId, "B"), query, 1
             )).orElseThrow();
-            RaptorTransitLeg leg = journey.legs().getFirst();
-            assertEquals(feedId, journey.origin().feedId());
-            assertEquals(feedId, journey.destination().feedId());
+            RaptorTransitLeg leg = journey.transitLegs().getFirst();
+            assertEquals(feedId, journey.originStopId().orElseThrow().feedId());
+            assertEquals(feedId, journey.destinationStopId().orElseThrow().feedId());
             assertEquals(feedId, leg.tripId().feedId());
             assertEquals(feedId, leg.routeId().feedId());
             assertEquals(feedId, leg.serviceId().feedId());
@@ -210,17 +210,22 @@ class RaptorRoundRouterTest {
         );
         var labelsByIndex = new TreeMap<Integer, RaptorLabel>();
         labelsByIndex.put(destinationIndex, wrongRoundZero);
-        var labelsById = new TreeMap<FeedScopedId, RaptorLabel>();
-        labelsById.put(destination, wrongRoundZero);
-        var malformed = new RaptorSearchResult(
+        var request = RaptorRequest.exactStops(
             origin,
+            network.stopIndex(origin).orElseThrow(),
             destination,
+            destinationIndex,
             query,
             3,
+            RaptorRequest.DEFAULT_WALK_SPEED
+        );
+        var malformed = new RaptorSearchResult(
+            request,
             List.of(new RaptorRound(0, labelsByIndex, 0)),
+            new TreeMap<>(),
             labelsByIndex,
-            labelsById,
-            wrongRoundZero
+            wrongRoundZero,
+            RaptorEgress.atStop(destinationIndex)
         );
 
         IllegalStateException exception = assertThrows(

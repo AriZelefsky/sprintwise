@@ -10,3 +10,8 @@ sprintwise:
       - id: lirr
         path: ${SPRINTWISE_LIRR_GTFS_PATH:../data/gtfs/lirr}
         enabled: ${SPRINTWISE_LIRR_GTFS_ENABLED:true}
+  walking:
+    enabled: ${SPRINTWISE_WALKING_ENABLED:true}
+    osm-path: ${SPRINTWISE_OSM_PATH:../data/nyc-metro.osm.pbf}
+    graph-cache-path: ${SPRINTWISE_GRAPH_CACHE_PATH:../data/graphhopper-foot}
+    default-speed-meters-per-second: 1.33

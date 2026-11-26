@@ -11,10 +11,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.sprintwise.config.GtfsProperties;
 import com.sprintwise.config.GtfsProperties.FeedProperties;
+import com.sprintwise.config.WalkingProperties;
 import com.sprintwise.gtfs.onebusaway.OneBusAwayGtfsLoader;
 import com.sprintwise.raptor.RaptorNetwork;
 import com.sprintwise.raptor.RaptorNetworkBuilder;
+import com.sprintwise.raptor.RaptorTransferGraph;
+import com.sprintwise.service.JourneyPlanner;
 import com.sprintwise.service.RaptorRoutingService;
+import com.sprintwise.walking.WalkingNetwork;
 import com.sprintwise.service.TransitFeedCatalog;
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -41,6 +45,7 @@ class DebugControllerTest {
 
     @DynamicPropertySource
     static void syntheticGtfsProperties(DynamicPropertyRegistry registry) {
+        registry.add("sprintwise.walking.enabled", () -> "false");
         registry.add("sprintwise.gtfs.feeds[0].id", () -> "mta");
         registry.add("sprintwise.gtfs.feeds[0].path", FIXTURE::toString);
         registry.add("sprintwise.gtfs.feeds[0].enabled", () -> "true");
@@ -364,7 +369,18 @@ class DebugControllerTest {
         RaptorNetwork network = new RaptorNetworkBuilder().build(catalog);
         MockMvc unavailableMvc = MockMvcBuilders
             .standaloneSetup(
-                new DebugController(catalog, new RaptorRoutingService(catalog, network))
+                new DebugController(
+                    catalog,
+                    new RaptorRoutingService(catalog, network),
+                    new JourneyPlanner(
+                        catalog,
+                        network,
+                        RaptorTransferGraph.none(network.stops().size()),
+                        WalkingNetwork.unavailable("not needed"),
+                        new WalkingProperties()
+                    ),
+                    new WalkingProperties()
+                )
             )
             .setControllerAdvice(new DebugApiExceptionHandler())
             .build();

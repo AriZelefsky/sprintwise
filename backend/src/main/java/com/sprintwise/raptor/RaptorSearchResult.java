@@ -10,56 +10,89 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.TreeMap;
 
-/** Immutable output of one time-only, fixed-stop RAPTOR search. */
+/**
+ * Immutable output of one time-only RAPTOR search.
+ *
+ * <p>The destination is reached through one of the request's egresses: the best
+ * destination label is the stop label that egress leaves from, and the
+ * destination arrival adds that egress's walking time.</p>
+ */
 public final class RaptorSearchResult {
 
-    private final FeedScopedId origin;
-    private final FeedScopedId destination;
-    private final Instant departureInstant;
-    private final int maxRounds;
+    private final RaptorRequest request;
     private final List<RaptorRound> rounds;
     private final NavigableMap<Integer, RaptorLabel> bestLabelsByStopIndex;
     private final NavigableMap<FeedScopedId, RaptorLabel> bestLabelsByStopId;
+    private final NavigableMap<Integer, RaptorLabel> bestRideLabels;
+    private final NavigableMap<Integer, RaptorLabel> bestWalkLabels;
     private final RaptorLabel bestDestinationLabel;
+    private final RaptorEgress destinationEgress;
 
     RaptorSearchResult(
-        FeedScopedId origin,
-        FeedScopedId destination,
-        Instant departureInstant,
-        int maxRounds,
+        RaptorRequest request,
         List<RaptorRound> rounds,
-        NavigableMap<Integer, RaptorLabel> bestLabelsByStopIndex,
-        NavigableMap<FeedScopedId, RaptorLabel> bestLabelsByStopId,
-        RaptorLabel bestDestinationLabel
+        NavigableMap<Integer, RaptorLabel> bestRideLabels,
+        NavigableMap<Integer, RaptorLabel> bestWalkLabels,
+        RaptorLabel bestDestinationLabel,
+        RaptorEgress destinationEgress
     ) {
-        this.origin = Objects.requireNonNull(origin, "origin");
-        this.destination = Objects.requireNonNull(destination, "destination");
-        this.departureInstant = Objects.requireNonNull(departureInstant, "departureInstant");
-        this.maxRounds = maxRounds;
+        this.request = Objects.requireNonNull(request, "request");
         this.rounds = List.copyOf(rounds);
-        this.bestLabelsByStopIndex = Collections.unmodifiableNavigableMap(
-            new TreeMap<>(bestLabelsByStopIndex)
-        );
-        this.bestLabelsByStopId = Collections.unmodifiableNavigableMap(
-            new TreeMap<>(bestLabelsByStopId)
-        );
+        this.bestRideLabels = Collections.unmodifiableNavigableMap(new TreeMap<>(bestRideLabels));
+        this.bestWalkLabels = Collections.unmodifiableNavigableMap(new TreeMap<>(bestWalkLabels));
+        if ((bestDestinationLabel == null) != (destinationEgress == null)) {
+            throw new IllegalArgumentException("A destination label requires its egress");
+        }
+        if (destinationEgress != null && destinationEgress.stopIndex() != bestDestinationLabel.stopIndex()) {
+            throw new IllegalArgumentException("Destination egress must leave from the label stop");
+        }
+        if (destinationEgress != null && destinationEgress.isWalk()
+            && bestDestinationLabel.justWalked()) {
+            throw new IllegalArgumentException("An egress walk cannot follow another walk");
+        }
         this.bestDestinationLabel = bestDestinationLabel;
+        this.destinationEgress = destinationEgress;
+
+        var combined = new TreeMap<Integer, RaptorLabel>(this.bestWalkLabels);
+        this.bestRideLabels.forEach((stop, ride) -> combined.merge(stop, ride, RaptorSearchResult::earlier));
+        this.bestLabelsByStopIndex = Collections.unmodifiableNavigableMap(combined);
+        var byId = new TreeMap<FeedScopedId, RaptorLabel>();
+        combined.values().forEach(label -> byId.put(label.stopId(), label));
+        this.bestLabelsByStopId = Collections.unmodifiableNavigableMap(byId);
     }
 
-    public FeedScopedId origin() {
-        return origin;
+    /** Earliest arrival; ties keep fewer boardings, then the vehicle arrival. */
+    private static RaptorLabel earlier(RaptorLabel walk, RaptorLabel ride) {
+        int byTime = ride.arrivalInstant().compareTo(walk.arrivalInstant());
+        if (byTime != 0) {
+            return byTime < 0 ? ride : walk;
+        }
+        if (ride.round() != walk.round()) {
+            return ride.round() < walk.round() ? ride : walk;
+        }
+        return ride;
     }
 
-    public FeedScopedId destination() {
-        return destination;
+    public RaptorRequest request() {
+        return request;
+    }
+
+    /** Present only for exact-stop requests. */
+    public Optional<FeedScopedId> originStopId() {
+        return request.origin();
+    }
+
+    /** Present only for exact-stop requests. */
+    public Optional<FeedScopedId> destinationStopId() {
+        return request.destination();
     }
 
     public Instant departureInstant() {
-        return departureInstant;
+        return request.departureInstant();
     }
 
     public int maxRounds() {
-        return maxRounds;
+        return request.maxRounds();
     }
 
     /** Includes round zero and every transit round actually attempted. */
@@ -72,6 +105,7 @@ public final class RaptorSearchResult {
         return rounds.size() - 1;
     }
 
+    /** The earliest label of any kind at each reached stop. */
     public NavigableMap<Integer, RaptorLabel> bestLabelsByStopIndex() {
         return bestLabelsByStopIndex;
     }
@@ -84,8 +118,30 @@ public final class RaptorSearchResult {
         return Optional.ofNullable(bestLabelsByStopId.get(stopId));
     }
 
+    /** Earliest vehicle arrival (RIDE label) at a stop. */
+    public Optional<RaptorLabel> bestRideLabel(int stopIndex) {
+        return Optional.ofNullable(bestRideLabels.get(stopIndex));
+    }
+
+    /** Earliest on-foot arrival (ACCESS or TRANSFER label) at a stop. */
+    public Optional<RaptorLabel> bestWalkLabel(int stopIndex) {
+        return Optional.ofNullable(bestWalkLabels.get(stopIndex));
+    }
+
     public Optional<RaptorLabel> bestDestinationLabel() {
         return Optional.ofNullable(bestDestinationLabel);
+    }
+
+    public Optional<RaptorEgress> destinationEgress() {
+        return Optional.ofNullable(destinationEgress);
+    }
+
+    /** Arrival at the final destination, after any egress walk. */
+    public Optional<Instant> destinationArrivalInstant() {
+        return bestDestinationLabel == null
+            ? Optional.empty()
+            : Optional.of(bestDestinationLabel.arrivalInstant()
+                .plusSeconds(destinationEgress.durationSeconds()));
     }
 
     public boolean destinationReachable() {

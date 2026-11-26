@@ -4,8 +4,14 @@ import com.sprintwise.index.GtfsIndex;
 import com.sprintwise.model.FeedScopedId;
 import com.sprintwise.model.Stop;
 import com.sprintwise.model.Trip;
+import com.sprintwise.config.WalkingProperties;
+import com.sprintwise.service.JourneyPlanner;
+import com.sprintwise.service.PlanPlace;
+import com.sprintwise.service.PlanRequest;
 import com.sprintwise.service.RaptorRoutingService;
 import com.sprintwise.service.TransitFeedCatalog;
+import com.sprintwise.walking.GeoPoint;
+import com.sprintwise.walking.WalkTime;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -26,16 +32,23 @@ public final class DebugController {
     private static final int MAX_LIMIT = 100;
     private static final int DEFAULT_RAPTOR_ROUNDS = 4;
     private static final int MAX_RAPTOR_ROUNDS = 8;
+    private static final int DEFAULT_PLAN_ROUNDS = 6;
 
     private final TransitFeedCatalog feeds;
     private final RaptorRoutingService routingService;
+    private final JourneyPlanner planner;
+    private final double defaultWalkSpeed;
 
     public DebugController(
         TransitFeedCatalog feeds,
-        RaptorRoutingService routingService
+        RaptorRoutingService routingService,
+        JourneyPlanner planner,
+        WalkingProperties walking
     ) {
         this.feeds = feeds;
         this.routingService = routingService;
+        this.planner = planner;
+        this.defaultWalkSpeed = walking.getDefaultSpeedMetersPerSecond();
     }
 
     @GetMapping("/stop/{id}")
@@ -110,9 +123,70 @@ public final class DebugController {
             requiredField(request.departAt(), "departAt"),
             "departAt"
         );
-        int maxRounds = request.maxRounds() == null
-            ? DEFAULT_RAPTOR_ROUNDS
-            : request.maxRounds();
+        int maxRounds = maxRounds(request.maxRounds(), DEFAULT_RAPTOR_ROUNDS);
+        double speed = walkSpeed(request.walkSpeedMetersPerSecond());
+        return RaptorRouteDebugResponse.from(
+            routingService.route(origin, destination, departure, maxRounds, speed),
+            feeds
+        );
+    }
+
+    /**
+     * Door-to-door, time-only plan between coordinates and/or stops. Walks are
+     * routed by GraphHopper and timed with {@code walkSpeedMetersPerSecond}.
+     */
+    @PostMapping("/plan")
+    public PlanDebugResponse plan(@RequestBody(required = false) PlanDebugRequest request) {
+        if (request == null) {
+            throw new DebugBadRequestException("missing_request_body", "A plan request body is required");
+        }
+        PlanPlace from = place(request.from(), "from", "origin");
+        PlanPlace to = place(request.to(), "to", "destination");
+        Instant departure = parseTimestamp(requiredField(request.departAt(), "departAt"), "departAt");
+        var planRequest = new PlanRequest(
+            from,
+            to,
+            departure,
+            walkSpeed(request.walkSpeedMetersPerSecond()),
+            maxRounds(request.maxRounds(), DEFAULT_PLAN_ROUNDS)
+        );
+        return PlanDebugResponse.from(
+            planner.plan(planRequest),
+            feeds,
+            Boolean.TRUE.equals(request.includeGeometry())
+        );
+    }
+
+    private static PlanPlace place(PlanDebugRequest.Place place, String field, String defaultLabel) {
+        if (place == null) {
+            throw new DebugBadRequestException("missing_field", "Required JSON field is missing: " + field);
+        }
+        boolean hasStop = place.stopId() != null && !place.stopId().isBlank();
+        boolean hasPoint = place.lat() != null || place.lon() != null;
+        if (hasStop == hasPoint) {
+            throw new DebugBadRequestException(
+                "invalid_place",
+                field + " must contain exactly one of stopId or lat/lon"
+            );
+        }
+        if (hasStop) {
+            return new PlanPlace.Stop(parseId(place.stopId()));
+        }
+        if (place.lat() == null || place.lon() == null) {
+            throw new DebugBadRequestException("invalid_place", field + " needs both lat and lon");
+        }
+        try {
+            return new PlanPlace.Coordinate(
+                new GeoPoint(place.lat(), place.lon()),
+                place.name() == null || place.name().isBlank() ? defaultLabel : place.name()
+            );
+        } catch (IllegalArgumentException exception) {
+            throw new DebugBadRequestException("invalid_place", field + ": " + exception.getMessage());
+        }
+    }
+
+    private static int maxRounds(Integer requested, int defaultRounds) {
+        int maxRounds = requested == null ? defaultRounds : requested;
         if (maxRounds < 1 || maxRounds > MAX_RAPTOR_ROUNDS) {
             throw new DebugBadRequestException(
                 "invalid_max_rounds",
@@ -120,9 +194,16 @@ public final class DebugController {
                     + "; received " + maxRounds
             );
         }
-        return RaptorRouteDebugResponse.from(
-            routingService.route(origin, destination, departure, maxRounds)
-        );
+        return maxRounds;
+    }
+
+    private double walkSpeed(Double requested) {
+        double speed = requested == null ? defaultWalkSpeed : requested;
+        try {
+            return WalkTime.requireSpeed(speed);
+        } catch (IllegalArgumentException exception) {
+            throw new DebugBadRequestException("invalid_walk_speed", exception.getMessage());
+        }
     }
 
     private GtfsIndex index(String feedId) {

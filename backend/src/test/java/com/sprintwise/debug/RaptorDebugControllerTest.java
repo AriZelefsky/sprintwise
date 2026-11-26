@@ -32,6 +32,7 @@ class RaptorDebugControllerTest {
 
     @DynamicPropertySource
     static void syntheticRaptorProperties(DynamicPropertyRegistry registry) {
+        registry.add("sprintwise.walking.enabled", () -> "false");
         registry.add("sprintwise.gtfs.feeds[0].id", () -> "toy");
         registry.add("sprintwise.gtfs.feeds[0].path", FIXTURE::toString);
         registry.add("sprintwise.gtfs.feeds[0].enabled", () -> "true");
