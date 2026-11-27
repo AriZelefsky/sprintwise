@@ -61,6 +61,7 @@ public final class JourneyPlanner {
     private final Stations stations;
     private final StationEntrances entrances;
     private final StationAccess access;
+    private final RaptorTransferGraph transfers;
 
     /** Without station entrances: walks start and end at platform coordinates. */
     public JourneyPlanner(
@@ -96,12 +97,26 @@ public final class JourneyPlanner {
         StationEntrances entrances,
         StationAccess access
     ) {
+        this(feeds, network, transfers, walking, settings, entrances, access, true);
+    }
+
+    private JourneyPlanner(
+        TransitFeedCatalog feeds,
+        RaptorNetwork network,
+        RaptorTransferGraph transfers,
+        WalkingNetwork walking,
+        WalkingProperties settings,
+        StationEntrances entrances,
+        StationAccess access,
+        boolean targetPruning
+    ) {
+        this.transfers = Objects.requireNonNull(transfers, "transfers");
         this.access = Objects.requireNonNull(access, "access");
         this.stations = Stations.of(Objects.requireNonNull(network, "network"));
         this.entrances = Objects.requireNonNull(entrances, "entrances");
         this.feeds = Objects.requireNonNull(feeds, "feeds");
         this.network = Objects.requireNonNull(network, "network");
-        this.router = new RaptorRoundRouter(network, Objects.requireNonNull(transfers, "transfers"));
+        this.router = new RaptorRoundRouter(network, transfers, targetPruning);
         this.walking = Objects.requireNonNull(walking, "walking");
         this.settings = Objects.requireNonNull(settings, "settings");
         var served = new ArrayList<StopPoint>();
@@ -112,6 +127,11 @@ public final class JourneyPlanner {
             }
         }
         this.servedStops = List.copyOf(served);
+    }
+
+    /** The same planner with target pruning off; for verification only (identical answers, slower). */
+    public JourneyPlanner withoutTargetPruning() {
+        return new JourneyPlanner(feeds, network, transfers, walking, settings, entrances, access, false);
     }
 
     public PlanOutcome plan(PlanRequest request) {

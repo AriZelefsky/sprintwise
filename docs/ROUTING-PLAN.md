@@ -16,7 +16,7 @@ Build incrementally. Each phase must compile, run, and pass its own checks befor
 | 1 | GTFS loading, validation, calendars, timetable index | Done |
 | 2 | Transit-only RAPTOR between exact stops | Done |
 | **3** | **Door-to-door, time-only: GraphHopper walks + station/cross-feed transfers** | **Done 2026-11-26**: all 10 NYC goldens route; none later than OTP |
-| 4 | Realism and performance hardening of time-only search | **In progress**: 4.1 done (22 NYC plus 10 personal golden trips; 4 personal trips are known failures awaiting 4.3/4.4); 4.2 done (station snap report; found an OSM coverage gap); 4.3 done (walks use OSM station entrances); 4.4 in progress (station types from the MTA dataset; PER-08 is the one known failure) |
+| 4 | Realism and performance hardening of time-only search | **In progress**: 4.1 done (22 NYC plus 10 personal golden trips; 4 personal trips are known failures awaiting 4.3/4.4); 4.2 done (station snap report; found an OSM coverage gap); 4.3 done (walks use OSM station entrances); 4.4 in progress (station types from the MTA dataset; PER-08 is the one known failure); 4.5 done (p95 69 ms against a 300 ms budget) |
 | 5 | Multi-criteria McRAPTOR (several itineraries) | |
 | 6 | Sprint dimension in search (partial sprints) | |
 | 7 | Sprint payoff policy and no-sprint baseline from our own engine | |
@@ -297,10 +297,19 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
   - **PER-08 is the one known failure:** Grand Central Madison's assumed 240 s makes it 72 s later than cautious OTP. This awaits the owner's real-life time, and the value is not tuned to pass.
   - PER-02 catches the 15:36 at Woodmere with zero spare seconds, 42 min earlier than OTP.
 - **Policy calibration (remaining 4.4).** Replace the other provisional constants with measured definitions: station entry/exit per station type, as equivalent meters plus fixed seconds (the starting values are in `docs/STATION-ACCESS-ASSUMPTIONS.md`), `minimumTransferSeconds` (30 s; to become the comfortable threshold that only marks a connection as rushed, while the 10 s rush minimum is the enforced limit), `defaultSameStopReboardSeconds` (60 s, which should know when one GTFS stop spans several platforms or levels), `defaultInStationTransferSeconds` (120 s), and the 500 m / 800 m street-transfer limits. Check them against MTA published times and the goldens. Decide whether sprint may shorten GTFS-derived transfer edges, and by how much; for station entry/exit it is decided: the distance part is sprintable, the fixed part is not.
-- **Performance.**
-  - Target pruning (stop expanding labels that cannot beat the best destination arrival).
-  - Batch access and egress with a GraphHopper shortest-path tree (one Dijkstra per request).
-  - Measure p50/p95 over a fixed sample of 200 random origin–destination pairs. Write the budget down (proposal: p95 < 300 ms time-only) so Phases 5–6 can be held to it.
+- **4.5 Performance: done 2026-11-27.** Budget: **p95 < 300 ms per time-only door-to-door request** (search plus walk routing, excluding HTTP). Phases 5 and 6 are held to it.
+  - **Benchmark.** `RealLatencyBenchmarkIT` (`mvn verify -Preal-latency`) runs a fixed, seeded sample of 200 trips (plus 20 warm-up) on the frozen snapshot with production settings: random station pairs at least 2 km apart, each endpoint moved 100–600 m from its station, random departures 06:00–22:00 on Thursday 2026-08-13, 1.33 m/s, 6 rounds.
+  - **Target pruning.** A ride or walk that already arrives no earlier than the best destination arrival found so far is not extended. Time never goes backwards along a journey, so this cannot change an answer. The benchmark checks this on every run: it plans each trip with and without pruning and fails if any itinerary differs (0 of 200 differ). The 32 goldens are unchanged.
+  - **Measured on the frozen snapshot (one laptop, JVM warm):**
+
+    | | total p50 | total p95 | total max | search p50 | search p95 | walk routing p50 / p95 |
+    |---|---|---|---|---|---|---|
+    | Before pruning | 59 ms | 79 ms | 96 ms | 56 ms | 75 ms | 2 / 7 ms |
+    | With pruning | 44 ms | 69 ms | 89 ms | 39 ms | 65 ms | 2 / 9 ms |
+
+  - **Not done, on purpose: batching walks with a GraphHopper shortest-path tree.** Walk routing is about 2 ms of a 44 ms request; the search is the cost. Revisit only if Phase 5–6 walks get more expensive (for example many more access candidates).
+  - **Unreachable trips in the sample (23 of 200).** 22 have no access or egress stop at all: mostly Staten Island and eastern Suffolk endpoints outside the OSM clip box (the 4.2 coverage gap), plus a few random endpoints that landed in parks or water. The other one ends near Pinelawn, an LIRR station with very little weekday service, and has no transit answer within 6 rounds. None is a routing bug.
+  - Startup (5.5 s, mostly loading the MTA GTFS) is not part of the budget.
 - **4.2 Snap report: done 2026-11-26.** At startup SprintWise measures how far each served station's coordinate is from the walkable street graph, logs a summary and a warning per station beyond `snapWarningMeters` (50 m), and serves the list at `GET /debug/stations/snap-report` (`?all=true` for every station).
 
   On the frozen snapshot: 622 stations; median 1.3 m; 95th percentile 28 m; 28 beyond 50 m, of which **22 are unsnappable**.

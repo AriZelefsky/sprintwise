@@ -28,8 +28,11 @@ import java.util.TreeMap;
  * egress walk starts only from a ride. Only strictly earlier arrivals create new
  * states; ties keep fewer boardings and then a deterministic order.</p>
  *
+ * <p>States that arrive no earlier than the best destination arrival already found
+ * are pruned (target pruning); the destination answer is unaffected.</p>
+ *
  * <p>With {@link RaptorTransferGraph#none(int)} and exact-stop requests this is
- * exactly the Stage 2 behavior: same-stop reboarding with zero slack and no walks.</p>
+ * the Stage 2 behavior: same-stop reboarding with zero slack and no walks.</p>
  */
 public final class RaptorRoundRouter {
 
@@ -60,12 +63,19 @@ public final class RaptorRoundRouter {
     private final RaptorNetwork network;
     private final RaptorTransferGraph transfers;
     private final RaptorPatternScanner patternScanner;
+    private final boolean targetPruning;
 
     public RaptorRoundRouter(RaptorNetwork network) {
         this(network, RaptorTransferGraph.none(network.stops().size()));
     }
 
     public RaptorRoundRouter(RaptorNetwork network, RaptorTransferGraph transfers) {
+        this(network, transfers, true);
+    }
+
+    /** {@code targetPruning=false} is for verification only: it must give identical answers, just slower. */
+    public RaptorRoundRouter(RaptorNetwork network, RaptorTransferGraph transfers, boolean targetPruning) {
+        this.targetPruning = targetPruning;
         this.network = Objects.requireNonNull(network, "network");
         this.transfers = Objects.requireNonNull(transfers, "transfers");
         if (transfers.stopCount() != network.stops().size()) {
@@ -121,7 +131,7 @@ public final class RaptorRoundRouter {
 
     public RaptorSearchResult route(RaptorRequest request) {
         Objects.requireNonNull(request, "request");
-        var state = new SearchState(request);
+        var state = new SearchState(request, targetPruning);
 
         NavigableMap<Integer, RaptorLabel> accessLabels = new TreeMap<>();
         for (RaptorAccess access : request.accesses()) {
@@ -221,6 +231,9 @@ public final class RaptorRoundRouter {
             }
             scanCount[0]++;
             for (RaptorRide ride : patternScanner.scan(patternIndex, stopIndex, earliestBoarding, onlyTrip)) {
+                if (state.cannotImproveDestination(ride.arrivalInstant())) {
+                    continue;
+                }
                 int reachedStopIndex = ride.alightingStopIndex();
                 RaptorLabel previousBest = state.bestRide.get(reachedStopIndex);
                 if (previousBest != null
@@ -248,6 +261,9 @@ public final class RaptorRoundRouter {
             for (RaptorTransfer transfer : transfers.transferArrayFrom(ride.stopIndex())) {
                 int seconds = transferSeconds(transfer, state.request);
                 Instant arrival = ride.arrivalInstant().plusSeconds(seconds);
+                if (state.cannotImproveDestination(arrival)) {
+                    continue;
+                }
                 int target = transfer.toStopIndex();
                 RaptorLabel bestWalk = state.bestWalk.get(target);
                 if (bestWalk != null && !arrival.isBefore(bestWalk.arrivalInstant())) {
@@ -349,8 +365,11 @@ public final class RaptorRoundRouter {
         private RaptorEgress destinationEgress;
         private Instant destinationArrival;
 
-        private SearchState(RaptorRequest request) {
+        private final boolean pruning;
+
+        private SearchState(RaptorRequest request, boolean pruning) {
             this.request = request;
+            this.pruning = pruning;
             for (RaptorEgress egress : request.egresses()) {
                 egressesByStop.computeIfAbsent(egress.stopIndex(), ignored -> new ArrayList<>())
                     .add(egress);
@@ -394,6 +413,17 @@ public final class RaptorRoundRouter {
                 return byLabel < 0;
             }
             return egress.durationSeconds() < destinationEgress.durationSeconds();
+        }
+
+        /**
+         * Target pruning (Phase 4.5): an arrival no earlier than the best destination
+         * arrival found in earlier rounds cannot lead to a better answer, because rides,
+         * walks, and egress never move time backward, and a tie in a later round loses
+         * to the earlier round. Such states are not created. This never changes the
+         * destination answer; it only leaves fewer labels at stops that do not matter.
+         */
+        private boolean cannotImproveDestination(Instant arrival) {
+            return pruning && destinationArrival != null && !arrival.isBefore(destinationArrival);
         }
 
         /**
