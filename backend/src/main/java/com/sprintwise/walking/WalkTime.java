@@ -20,9 +20,9 @@ public final class WalkTime {
         return (int) Math.ceil(meters / speedMetersPerSecond - 1e-9);
     }
 
-    /** Walking seconds for a footpath: its length at this speed plus its fixed seconds. */
+    /** Walking seconds for a footpath: its street and station-access meters at this speed, plus fixed seconds. */
     public static int seconds(Footpath path, double speedMetersPerSecond) {
-        return seconds(path.meters(), speedMetersPerSecond) + path.fixedSeconds();
+        return seconds(path.walkedMeters(), speedMetersPerSecond) + path.fixedSeconds();
     }
 
     public static double requireSpeed(double speedMetersPerSecond) {

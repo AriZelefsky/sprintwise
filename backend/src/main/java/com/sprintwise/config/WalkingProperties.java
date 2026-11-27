@@ -48,13 +48,17 @@ public final class WalkingProperties {
     private int defaultSameStopReboardSeconds = 60;
 
     /**
-     * Provisional fixed time for stairs and fare control at each station end of a
-     * street walk: added once to access and egress walks (unless the endpoint is the
-     * station itself, i.e. a routed walk under 1 m) and twice to street transfers
-     * between different stations. Not scaled by walking speed. To be
-     * replaced by entrance-level modeling (ROUTING-PLAN Phase 4).
+     * Station entry/exit at each station end of a street walk, split per
+     * docs/STATION-ACCESS-ASSUMPTIONS.md into an equivalent walking distance (stairs,
+     * passages, escalators: scales with speed, sprintable in Phase 6) and fixed
+     * seconds (fare gate, elevators: never shortened). Added once to access and
+     * egress walks (not when the endpoint is the station itself) and twice to street
+     * transfers between stations. The default is the "normal underground subway"
+     * class, one size for every station until 4.4 assigns classes: 50 s of walking at
+     * 1.33 m/s (66.5 m) plus a 10 s fare gate, 60 s in total at the reference speed.
      */
-    private int stationEntryExitSeconds = 60;
+    private double stationEntryExitMeters = 66.5;
+    private int stationEntryExitFixedSeconds = 10;
 
     /**
      * Provisional fixed floor on every change of vehicle, walked or same-stop,
@@ -194,12 +198,20 @@ public final class WalkingProperties {
         this.defaultSameStopReboardSeconds = defaultSameStopReboardSeconds;
     }
 
-    public int getStationEntryExitSeconds() {
-        return stationEntryExitSeconds;
+    public double getStationEntryExitMeters() {
+        return stationEntryExitMeters;
     }
 
-    public void setStationEntryExitSeconds(int stationEntryExitSeconds) {
-        this.stationEntryExitSeconds = stationEntryExitSeconds;
+    public void setStationEntryExitMeters(double stationEntryExitMeters) {
+        this.stationEntryExitMeters = stationEntryExitMeters;
+    }
+
+    public int getStationEntryExitFixedSeconds() {
+        return stationEntryExitFixedSeconds;
+    }
+
+    public void setStationEntryExitFixedSeconds(int stationEntryExitFixedSeconds) {
+        this.stationEntryExitFixedSeconds = stationEntryExitFixedSeconds;
     }
 
     public int getMinimumTransferSeconds() {

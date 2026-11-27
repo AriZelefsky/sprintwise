@@ -127,7 +127,7 @@ The OSM and GTFS files are a **fixed local snapshot**. Do not rerun `scripts/dow
 
 **Provisional realism constants** (to be replaced in Phase 4):
 
-- `stationEntryExitSeconds` (60 s) adds fixed, speed-independent time for stairs and fare control at each station end of a street walk: once for access and egress, twice for a street transfer between stations. It is skipped when the endpoint is the station itself.
+- Station entry/exit at each station end of a street walk: `stationEntryExitMeters` (66.5 m equivalent distance, which scales with speed) plus `stationEntryExitFixedSeconds` (10 s fare gate), 60 s in total at 1.33 m/s. It is added once for access and egress and twice for a street transfer between stations, and skipped when the endpoint is the station itself. Every station uses this "normal underground" value until 4.4 assigns station types (`docs/STATION-ACCESS-ASSUMPTIONS.md`).
 - `minimumTransferSeconds` (30 s) floors every change of vehicle except timed transfers, including the MTA's 0 s cross-platform rules.
 
 **Access and egress.** Candidate stops lie within 1,000 m in a straight line. Each is routed by GraphHopper (path at most 1,600 m) and timed with the user's speed. Stops sharing one coordinate share one routed path. A walk-only itinerary is offered for endpoints up to 3 km apart. A stop or parent station can be used as an endpoint with no walk.
@@ -155,29 +155,30 @@ The original plan offered each walk two branches, walk all of it or sprint all o
 - Strip any sprint segment that does not change which trip is boarded (a counterfactual replay without it).
 - Keep sprints that both shorten the walk *and* catch an earlier trip. The headline saving is the time gained beyond the walk speed-up itself.
 
-### Rushed connections and rushed station entry/exit (Phases 6–8): planned
+### Station entry/exit: equivalent distance plus fixed time (decided 2026-11-27)
 
-Today every non-timed change of vehicle needs at least `minimumTransferSeconds` (30 s), and every street walk into or out of a station carries `stationEntryExitSeconds` (60 s) per station end. These are comfortable times. They throw away exactly the tight connections SprintWise exists to find: Queensboro Plaza N/W ↔ 7 is published by the MTA as 0 s, and in PER-07 the 60 s entry makes SprintWise miss the 07:22 from Woodmere by 39 s.
+Getting into or out of a station is split in two (values per station type in `docs/STATION-ACCESS-ASSUMPTIONS.md`):
 
-**Design: one search, planned at rush times, with each rush remembered.**
+- **Distance part.** Stairs, passageways, and escalators, stored as an equivalent walking distance at 1.33 m/s. It scales with the rider's walking speed, and **Phase 6 sprinting may shorten it** like any other walk: it is just more meters at the station end of a walk, so no special case is needed in the search.
+- **Fixed part.** Fare gate, elevator wait and ride. It is never shortened.
 
-- **The search uses the rush times as its limits.**
-  - A change of vehicle needs at least `rushTransferSeconds` (10 s) instead of 30 s.
-  - Each station end of a street walk needs `rushStationEntryExitSeconds` (10 s) instead of 60 s.
+For a walk with a fixed part `f`, the sprint rule simply has `T − f` seconds of moving time available (see the sprint model above). This replaces the earlier idea of a separate "rushed entry/exit" lower limit: hurrying into a station is sprinting, budgeted and subject to the payoff rule.
 
-  These are the only limits the router enforces.
-- **No second option is carried.** The router does *not* keep a comfortable version and a rushed version of the journey side by side, and rushing is *not* a search criterion. There is one journey per search state, exactly as today, just computed with the rush times.
-- **Rushes are remembered, not optimized.** Whenever the chosen journey uses less than the comfortable time at a connection (under 30 s) or a station entry/exit (under 60 s), that point is marked as rushed on its leg, with the time it actually allows. Labels carry these marks through reconstruction. If two arrivals tie, the one with fewer rushes is preferred, but only as a tie-break.
-- **The app warns the rider.** The response lists every rushed point along the route, for example:
-  - "Rush: cross the platform at Queensboro Plaza (10 s)"
-  - "Rush: hurry down to the platform at Woodmere"
+### Rushed connections (Phases 6–8): planned
 
-  It can also give a summary such as "2 rushes on your route, so get a move on."
-- **Trade-off, accepted deliberately.** Because the search always plans with rush times, it will use a rush whenever that gives the earliest arrival, even if it saves little. The warnings are how the rider is told.
-- **Calibration (Phase 4.3/4.4).** If entry/exit becomes per station, both the comfortable and the rush value become per station; the comfortable value only decides what counts as "rushed".
+Today every non-timed change of vehicle needs at least `minimumTransferSeconds` (30 s), even a true cross-platform change the MTA publishes as 0 s (Queensboro Plaza N/W ↔ 7). That comfortable minimum throws away exactly the tight connections SprintWise exists to find. A change of vehicle is mostly fixed time (doors, stepping across), not distance, so it cannot be sprinted. It gets its own rush rule instead.
+
+**Design: one search, planned at the rush time, with each rush remembered.**
+
+- **The search uses the rush time as its limit.** A change of vehicle needs at least `rushTransferSeconds` (10 s) instead of 30 s. That is the only limit the router enforces for it.
+- **No second option is carried.** The router does *not* keep a comfortable version and a rushed version of the journey side by side, and rushing is *not* a search criterion. There is one journey per search state, exactly as today, just computed with the rush time.
+- **Rushes are remembered, not optimized.** Whenever the chosen journey uses less than the comfortable 30 s at a connection, that point is marked as rushed on its leg, with the time it actually allows. Labels carry these marks through reconstruction. If two arrivals tie, the one with fewer rushes is preferred, but only as a tie-break.
+- **The app warns the rider.** The response lists every rushed connection along the route, for example "Rush: cross the platform at Queensboro Plaza (10 s)". It can also give a summary such as "2 rushes on your route, so get a move on."
+- **Trade-off, accepted deliberately.** Because the search always plans with the rush time, it will use a rush whenever that gives the earliest arrival, even if it saves little. The warnings are how the rider is told.
+- **Calibration (Phase 4.4).** The comfortable value only decides what counts as "rushed".
 - **Data caveat.** One GTFS stop ID can span several platforms or levels (7 Av), so a 10 s rushed change there may be physically impossible. Such stops need a higher rush minimum, from a curated list or OSM platform mapping.
-- **Live data (Phase 8)** can say how risky a rushed point is (for example, the connecting train is running late, or the arriving train is). It refines the warning wording; it does not add a second option.
-- **Not the same as sprinting.** Sprinting (Phase 6) is a budgeted search criterion with a payoff rule. Rushes are neither: they are fixed lower limits plus warnings.
+- **Live data (Phase 8)** can say how risky a rushed connection is (for example, the connecting train is running late). It refines the warning wording; it does not add a second option.
+- **Not the same as sprinting.** Sprinting (Phase 6) is a budgeted search criterion with a payoff rule over walking distance, including station distance. Rushed connections are neither: they are a fixed lower limit plus a warning.
 
 ### Reliability (Phase 8): new
 
@@ -235,7 +236,7 @@ Each phase: **goal → build → done when → explicitly defer**.
 - `JourneyPlanner` plus `POST /debug/plan`, taking coordinates, stops, or parent stations, with a per-request walking speed.
 
 - Golden bracketing, added after Phase 3. Each NYC case must be **never later than cautious OTP** (stock settings, zero tolerance), **not much earlier than minimal OTP** (no slack, reluctance, or board cost; reviewed per-case allowances with reasons), and must **match a reviewed SprintWise result**. Details are in `docs/golden-queries.md`.
-- Provisional realism settings: 60 s station entry/exit at each station end of a street walk, and a 30 s minimum on every non-timed change of vehicle.
+- Provisional realism settings: station entry/exit at each station end of a street walk (60 s at 1.33 m/s, since 2026-11-27 split into 66.5 m of equivalent distance plus 10 s fixed), and a 30 s minimum on every non-timed change of vehicle.
 
 **Results (frozen snapshot, 1.33 m/s, no sprint, reviewed 2026-11-26):**
 
@@ -256,7 +257,7 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
 
 **Known gaps carried into Phase 4:**
 
-- Station entry/exit (60 s) and the transfer floor (30 s) are provisional constants, not measured values.
+- Station entry/exit (60 s at 1.33 m/s) and the transfer floor (30 s) are provisional constants, not measured values.
 - SprintWise uses the MTA's published transfer times with zero spare seconds (NYC-02). A reliability margin on top is Phase 8 policy.
 - One GTFS stop ID can cover several platforms or levels (7 Av in NYC-03), and the 60 s same-stop change does not know that.
 - Walks end at station coordinates, not entrances.
@@ -291,7 +292,7 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
   - **"At the station" is unchanged.** An endpoint within 1 m of a station's point is already at the station: no walk and no allowance.
   - **A bug found and fixed while doing it.** Sharing entrances between stations within 25 m of each other gave separate stations a common entrance, so Chambers St A/C/E → 1/2/3 and Penn LIRR → 34 St-Penn became 0 m transfers. Fixed by matching each entrance to its nearest station only, and by never routing a transfer from an entrance to itself.
   - **Golden effect.** PER-06, PER-07, and PER-08 now pass the strict rule. PER-07 catches the 07:22 at Woodmere: its walk dropped from 530 m to 382 m via Woodmere's mapped entrance, and it arrives 08:17:44 instead of 08:41:35. **PER-04 still fails, by 18 s,** solely because of the 60 s exit allowance at Woodmere's open-air platform (4.4). Fourteen reviewed results changed; each new allowance has a verified reason (Penn concourse, Chambers street change, South Ferry's deep exit, Grand Central Madison).
-- **Policy calibration.** Replace the provisional constants with measured definitions: `stationEntryExitSeconds` (60 s, ideally per station or entrance and by depth), `minimumTransferSeconds` (30 s; to become the comfortable threshold that only marks a connection as rushed, while the 10 s rush minimum is the enforced limit), `defaultSameStopReboardSeconds` (60 s, which should know when one GTFS stop spans several platforms or levels), `defaultInStationTransferSeconds` (120 s), and the 500 m / 800 m street-transfer limits. Check them against MTA published times and the goldens. Decide whether sprint may shorten GTFS-derived transfer edges and station entry/exit, and by how much.
+- **Policy calibration.** Replace the provisional constants with measured definitions: station entry/exit per station type, as equivalent meters plus fixed seconds (the starting values are in `docs/STATION-ACCESS-ASSUMPTIONS.md`), `minimumTransferSeconds` (30 s; to become the comfortable threshold that only marks a connection as rushed, while the 10 s rush minimum is the enforced limit), `defaultSameStopReboardSeconds` (60 s, which should know when one GTFS stop spans several platforms or levels), `defaultInStationTransferSeconds` (120 s), and the 500 m / 800 m street-transfer limits. Check them against MTA published times and the goldens. Decide whether sprint may shorten GTFS-derived transfer edges, and by how much; for station entry/exit it is decided: the distance part is sprintable, the fixed part is not.
 - **Performance.**
   - Target pruning (stop expanding labels that cannot beat the best destination arrival).
   - Batch access and egress with a GraphHopper shortest-path tree (one Dijkstra per request).
@@ -331,7 +332,8 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
 - On boarding from on-foot labels, generate partial-sprint candidates for earlier departures within budget (formula above). Apply the same rule to access walks (from the origin) and transfer walks.
 - Pareto dominance over `(arrival, sprintUsed)` within each `(stop, round, kind)` bag, documented in code exactly as in this file.
 - Enable the synthetic sprint goldens (SYN-02, SYN-03, SYN-05 dominance) and add partial-sprint cases (for example, sprint 30 s of a 4-minute walk).
-- **Rushed connections and entry/exit.** Switch the router's limits to the rush times (10 s per change of vehicle, 10 s per station end) and mark each point where the journey uses less than the comfortable time (30 s / 60 s) as rushed. This is one search with no second option kept (see "Rushed connections and rushed station entry/exit"). Add a synthetic case where a 10 s cross-platform change saves a whole headway, and use PER-07 as the real case: a rushed entry at Woodmere catches the 07:22.
+- **Sprinting through stations.** The partial-sprint rule applies to the station-access distance as well as the street distance, never to the fixed part (`T − f` moving time; see "Station entry/exit").
+- **Rushed connections.** Switch the router's limit for a change of vehicle to the rush time (10 s) and mark each connection that uses less than the comfortable 30 s as rushed. This is one search with no second option kept (see "Rushed connections"). Add a synthetic case where a 10 s cross-platform change saves a whole headway; Queensboro Plaza (NYC-19) is the real case.
 
 **Done when:** near-miss goldens find earlier trains with sprint that walking alone cannot; queries where sprint should not matter give equal best sprint and no-sprint arrivals; budget spent before a ride is never restored; and latency is within a separately stated sprint budget.
 
@@ -457,10 +459,9 @@ Implemented ones are under `sprintwise.walking.*` in `application.yml` / `Walkin
 | `gtfsReferenceSpeedMetersPerSecond` | 1.33 | Implemented | Converts GTFS transfer seconds to meters |
 | `defaultInStationTransferSeconds` | 120 | Implemented | Platform change with no GTFS rule |
 | `defaultSameStopReboardSeconds` | 60 | Implemented | Same-platform reboarding with no GTFS rule |
-| `stationEntryExitSeconds` | 60 | Implemented, provisional | Stairs and fare control at each station end of a street walk |
+| `stationEntryExitMeters` / `stationEntryExitFixedSeconds` | 66.5 / 10 | Implemented, provisional (one type for all stations) | Station entry/exit per station end: equivalent distance (scales with speed, sprintable) plus fixed time (fare gate, elevators) |
 | `minimumTransferSeconds` | 30 | Implemented, provisional | Floor on every non-timed change of vehicle (becomes the comfortable threshold that marks a rush) |
 | `rushTransferSeconds` | 10 (planned) | Phase 6–8 | Enforced minimum per change of vehicle; below `minimumTransferSeconds` the connection is marked as rushed |
-| `rushStationEntryExitSeconds` | 10 (planned) | Phase 6–8 | Enforced minimum per station end; below `stationEntryExitSeconds` the entry/exit is marked as rushed |
 | `useStationEntrances` / `entranceCachePath` | `true` / `../data/station-entrances.csv` | Implemented | Route walks via OSM station entrances; derived cache |
 | `maxEntranceDistanceMeters` / `entranceTieMarginMeters` | 150 / 0 | Implemented | Entrance → nearest station matching (margin 0 = nearest only) |
 | `entrancesRoutedPerStation` | 3 | Implemented | Entrances routed per station for access/egress |

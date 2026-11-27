@@ -884,10 +884,12 @@ For two different boardable stops, in precedence order:
 Two provisional constants (`WalkingProperties`, to be replaced in Phase 4) add
 realism:
 
-- `stationEntryExitSeconds` (60 s) is fixed, speed-independent time for stairs
-  and fare control. It is stored as `Footpath.fixedSeconds`: twice on street
-  transfers between stations, and once on access and egress walks (skipped when
-  the endpoint is the station itself, a routed walk under 1 m).
+- Station entry/exit is `stationEntryExitMeters` (66.5 m equivalent distance,
+  stored as `Footpath.stationMeters`, which scales with speed) plus
+  `stationEntryExitFixedSeconds` (10 s, stored as `Footpath.fixedSeconds`). That
+  is 60 s at 1.33 m/s. It is added twice on street transfers between stations and
+  once on access and egress walks, and skipped when the endpoint is the station
+  itself. Per-type values are in `docs/STATION-ACCESS-ASSUMPTIONS.md`.
 - `minimumTransferSeconds` (30 s) is a floor the router applies to every change
   of vehicle except timed transfers, including the MTA's 0 s rules.
 

@@ -39,7 +39,8 @@ public record JourneyLegDebugResponse(
     String toStopName,
     Double distanceMeters,
     Integer durationSeconds,
-    Integer stationAllowanceSeconds,
+    Double stationEquivalentMeters,
+    Integer stationFixedSeconds,
     String entrance,
     String distanceSource,
     Instant departureTime,
@@ -71,7 +72,7 @@ public record JourneyLegDebugResponse(
             leg.alightingStopPosition(),
             leg.scheduledDepartureSeconds(),
             leg.scheduledArrivalSeconds(),
-            null, null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null, null,
             leg.departureInstant(),
             leg.arrivalInstant(),
             null
@@ -94,6 +95,8 @@ public record JourneyLegDebugResponse(
             leg.toStopId() == null ? null : stopName(names, leg.toStopId()),
             Math.round(leg.meters() * 10) / 10.0,
             leg.durationSeconds(),
+            leg.footpath() == null || leg.footpath().stationMeters() == 0 ? null
+                : Math.round(leg.footpath().stationMeters() * 10) / 10.0,
             leg.footpath() == null || leg.footpath().fixedSeconds() == 0 ? null : leg.footpath().fixedSeconds(),
             entranceLabel(leg),
             leg.footpath() == null ? null : leg.footpath().source().name(),

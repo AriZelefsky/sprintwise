@@ -56,12 +56,13 @@ class JourneyPlannerEntranceTest {
         RaptorWalkLeg access = assertInstanceOf(RaptorWalkLeg.class, legs.getFirst());
         assertEquals(150.0, access.meters(), 1e-9);
         assertEquals("South Stair", access.footpath().entrance().name());
-        assertEquals(150 + 60, access.durationSeconds(), "150 m at 1 m/s plus the 60 s entry allowance");
+        assertEquals(217 + 10, access.durationSeconds(),
+            "(150 m + 66.5 m station distance) at 1 m/s, plus the 10 s fare gate");
 
         RaptorWalkLeg egress = assertInstanceOf(RaptorWalkLeg.class, legs.getLast());
         assertEquals(230.0, egress.meters(), 1e-9);
         assertNull(egress.footpath().entrance(), "B has no mapped entrance, so its platform point is used");
-        assertEquals(230 + 60, egress.durationSeconds());
+        assertEquals(297 + 10, egress.durationSeconds());
     }
 
     @Test

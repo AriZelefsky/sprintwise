@@ -65,14 +65,15 @@ public final class TransferGraphBuilder {
     private final double referenceSpeedMetersPerSecond;
     private final int defaultInStationTransferSeconds;
     private final int defaultSameStopReboardSeconds;
-    private final int stationEntryExitSeconds;
+    private final double stationEntryExitMeters;
+    private final int stationEntryExitFixedSeconds;
     private final int minimumTransferSeconds;
     private final double maxTransferMeters;
     private final double maxTransferPathMeters;
 
     /**
      * Transfer policy settings. The two fixed-second values are provisional:
-     * {@code stationEntryExitSeconds} is added at each end of a street transfer
+     * station entry/exit (equivalent meters plus fixed seconds) is added at each end of a street transfer
      * between stations (stairs, fare control), and {@code minimumTransferSeconds}
      * floors every non-timed change of vehicle.
      */
@@ -80,14 +81,16 @@ public final class TransferGraphBuilder {
         double referenceSpeedMetersPerSecond,
         int defaultInStationTransferSeconds,
         int defaultSameStopReboardSeconds,
-        int stationEntryExitSeconds,
+        double stationEntryExitMeters,
+        int stationEntryExitFixedSeconds,
         int minimumTransferSeconds,
         double maxTransferMeters,
         double maxTransferPathMeters
     ) {
         public Settings {
             if (referenceSpeedMetersPerSecond <= 0 || defaultInStationTransferSeconds < 0
-                || defaultSameStopReboardSeconds < 0 || stationEntryExitSeconds < 0
+                || defaultSameStopReboardSeconds < 0 || stationEntryExitMeters < 0
+                || stationEntryExitFixedSeconds < 0
                 || minimumTransferSeconds < 0 || maxTransferMeters < 0 || maxTransferPathMeters < 0) {
                 throw new IllegalArgumentException("Transfer settings must be non-negative");
             }
@@ -98,7 +101,8 @@ public final class TransferGraphBuilder {
                 walking.getGtfsReferenceSpeedMetersPerSecond(),
                 walking.getDefaultInStationTransferSeconds(),
                 walking.getDefaultSameStopReboardSeconds(),
-                walking.getStationEntryExitSeconds(),
+                walking.getStationEntryExitMeters(),
+                walking.getStationEntryExitFixedSeconds(),
                 walking.getMinimumTransferSeconds(),
                 walking.getMaxTransferMeters(),
                 walking.getMaxTransferPathMeters()
@@ -110,7 +114,8 @@ public final class TransferGraphBuilder {
         this.referenceSpeedMetersPerSecond = settings.referenceSpeedMetersPerSecond();
         this.defaultInStationTransferSeconds = settings.defaultInStationTransferSeconds();
         this.defaultSameStopReboardSeconds = settings.defaultSameStopReboardSeconds();
-        this.stationEntryExitSeconds = settings.stationEntryExitSeconds();
+        this.stationEntryExitMeters = settings.stationEntryExitMeters();
+        this.stationEntryExitFixedSeconds = settings.stationEntryExitFixedSeconds();
         this.minimumTransferSeconds = settings.minimumTransferSeconds();
         this.maxTransferMeters = settings.maxTransferMeters();
         this.maxTransferPathMeters = settings.maxTransferPathMeters();
@@ -136,7 +141,7 @@ public final class TransferGraphBuilder {
         double maxTransferPathMeters
     ) {
         this(new Settings(referenceSpeedMetersPerSecond, defaultInStationTransferSeconds,
-            defaultSameStopReboardSeconds, 0, 0, maxTransferMeters, maxTransferPathMeters));
+            defaultSameStopReboardSeconds, 0, 0, 0, maxTransferMeters, maxTransferPathMeters));
     }
 
     /** @param router empty when walking is disabled: only GTFS and in-station defaults apply. */
@@ -346,7 +351,10 @@ public final class TransferGraphBuilder {
             int x = (int) candidates.get(index)[0];
             int y = (int) candidates.get(index)[1];
             // Leaving one station and entering another: two provisional stair/fare allowances.
-            Footpath forward = path.get().withFixedSeconds(2 * stationEntryExitSeconds);
+            Footpath forward = path.get().withStationAccess(
+                2 * stationEntryExitMeters,
+                2 * stationEntryExitFixedSeconds
+            );
             Footpath backward = forward.reversed();
             for (int a : stations.platformsByStation().get(x)) {
                 for (int b : stations.platformsByStation().get(y)) {

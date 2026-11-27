@@ -91,18 +91,20 @@ class TransferGraphBuilderTest {
     @Test
     void streetTransfersBetweenStationsCarryTwoStationAllowancesAndTheFloorReachesTheGraph() {
         RaptorTransferGraph provisional = new TransferGraphBuilder(new TransferGraphBuilder.Settings(
-            REFERENCE_SPEED, 120, 60, 60, 30, 500, 800
+            REFERENCE_SPEED, 120, 60, 66.5, 10, 30, 500, 800
         )).build(network, Optional.of(streets));
         RaptorTransfer street = provisional.transfersFrom(index("mta:P1")).stream()
             .filter(edge -> edge.toStopIndex() == index("lirr:L"))
             .findFirst()
             .orElseThrow();
-        assertEquals(120, street.footpath().fixedSeconds(), "exit one station, enter another");
+        assertEquals(20, street.footpath().fixedSeconds(), "exit one station, enter another: two fare gates");
+        assertEquals(133.0, street.footpath().stationMeters(), 1e-9, "and two station-access distances");
         RaptorTransfer inStation = provisional.transfersFrom(index("mta:R1")).stream()
             .filter(edge -> edge.toStopIndex() == index("mta:R2"))
             .findFirst()
             .orElseThrow();
         assertEquals(0, inStation.footpath().fixedSeconds(), "platform changes stay inside the station");
+        assertEquals(0, inStation.footpath().stationMeters(), 1e-9);
         assertEquals(30, provisional.minimumTransferSeconds());
         assertEquals(0, graph.minimumTransferSeconds());
     }

@@ -48,7 +48,7 @@ class SyntheticDoorToDoorGoldenTest {
         new PlanPlace.Coordinate(new GeoPoint(40.0030, -74.0000), "END");
 
     /** The documented synthetic goldens define exact platform-to-door distances: no station allowance. */
-    private final JourneyPlanner planner = planner(true, 0);
+    private final JourneyPlanner planner = planner(true, false);
 
     @Test
     void syn01WalkTransferWalkAtOneMeterPerSecondTakesTheLateTrains() {
@@ -77,17 +77,19 @@ class SyntheticDoorToDoorGoldenTest {
     }
 
     @Test
-    void theProvisionalStationAllowanceIsAddedOnceToAccessAndOnceToEgress() {
-        Itinerary itinerary = planner(true, 60).plan(new PlanRequest(
+    void theStationAllowanceIsAddedOnceToAccessAndOnceToEgressAndItsDistancePartScalesWithSpeed() {
+        Itinerary itinerary = planner(true, true).plan(new PlanRequest(
             START, END, at(2026, 8, 12, 7, 56, 30), 1.0, 4
         )).itinerary().orElseThrow();
 
-        assertEquals(List.of("ACCESS:300", "TRANSFER:120", "EGRESS:240"), walks(itinerary));
+        // At 1 m/s: (240 m + 66.5 m station distance) -> 307 s, plus the 10 s fare gate = 317 s.
+        assertEquals(List.of("ACCESS:317", "TRANSFER:120", "EGRESS:257"), walks(itinerary));
         assertEquals(List.of("RED_LATE", "BLUE_LATE"), trips(itinerary));
-        assertEquals(at(2026, 8, 12, 8, 34, 0), itinerary.arrivalInstant());
+        assertEquals(at(2026, 8, 12, 8, 34, 17), itinerary.arrivalInstant());
         RaptorWalkLeg access = assertInstanceOf(RaptorWalkLeg.class, itinerary.legs().getFirst());
-        assertEquals(60, access.footpath().fixedSeconds());
-        assertEquals(240.0, access.meters(), 1e-9, "the allowance is time, not distance");
+        assertEquals(10, access.footpath().fixedSeconds());
+        assertEquals(66.5, access.footpath().stationMeters(), 1e-9);
+        assertEquals(240.0, access.meters(), 1e-9, "the displayed street distance stays real");
     }
 
     @Test
@@ -96,7 +98,7 @@ class SyntheticDoorToDoorGoldenTest {
         // even though the default 60 s station entry/exit allowance is on.
         var atA = new PlanPlace.Coordinate(new GeoPoint(40.0000, -74.0000), "at A");
         var atC = new PlanPlace.Coordinate(new GeoPoint(40.0020, -74.0000), "at C");
-        Itinerary itinerary = planner(true, 60).plan(new PlanRequest(atA, atC, at(2026, 8, 13, 8, 1, 0), 1.0, 4))
+        Itinerary itinerary = planner(true, true).plan(new PlanRequest(atA, atC, at(2026, 8, 13, 8, 1, 0), 1.0, 4))
             .itinerary().orElseThrow();
         assertEquals(List.of("ACCESS:0", "EGRESS:0"), walks(itinerary));
         assertEquals(List.of("DIRECT_SLOW"), trips(itinerary));
@@ -137,7 +139,7 @@ class SyntheticDoorToDoorGoldenTest {
 
     @Test
     void coordinateRequestsNeedStreetWalkingButStopRequestsDoNot() {
-        JourneyPlanner noStreets = planner(false, 0);
+        JourneyPlanner noStreets = planner(false, false);
         assertThrows(
             WalkingUnavailableException.class,
             () -> noStreets.plan(new PlanRequest(START, END, at(2026, 8, 12, 7, 56, 30), 1.0, 4))
@@ -171,7 +173,8 @@ class SyntheticDoorToDoorGoldenTest {
         return planner.plan(new PlanRequest(from, to, departAt, speed, 4)).itinerary().orElseThrow();
     }
 
-    private static JourneyPlanner planner(boolean streets, int stationEntryExitSeconds) {
+    /** {@code stationAccess=false}: the documented goldens' mock distances already run platform to door. */
+    private static JourneyPlanner planner(boolean streets, boolean stationAccess) {
         var properties = new GtfsProperties();
         properties.setFeeds(List.of(new FeedProperties("syn", FIXTURE, true)));
         TransitFeedCatalog catalog = new TransitFeedCatalog(new OneBusAwayGtfsLoader(), properties);
@@ -179,7 +182,10 @@ class SyntheticDoorToDoorGoldenTest {
         var router = FixtureFootpathRouter.fromCsv(FIXTURE.resolve("mock-graphhopper-footpaths.csv"));
         WalkingNetwork walking = streets ? WalkingNetwork.available(router) : WalkingNetwork.unavailable("test");
         var settings = new WalkingProperties();
-        settings.setStationEntryExitSeconds(stationEntryExitSeconds);
+        if (!stationAccess) {
+            settings.setStationEntryExitMeters(0);
+            settings.setStationEntryExitFixedSeconds(0);
+        }
         RaptorTransferGraph transfers = new TransferGraphBuilder(TransferGraphBuilder.Settings.from(settings))
             .build(network, streets ? Optional.of(router) : Optional.empty());
         return new JourneyPlanner(catalog, network, transfers, walking, settings);

@@ -318,7 +318,10 @@ public final class JourneyPlanner {
 
     /** Adds the provisional station entry/exit allowance to a street walk into or out of a station. */
     private Footpath withStationAllowance(Footpath footpath) {
-        return footpath.withFixedSeconds(settings.getStationEntryExitSeconds());
+        return footpath.withStationAccess(
+            settings.getStationEntryExitMeters(),
+            settings.getStationEntryExitFixedSeconds()
+        );
     }
 
     private record Target(int station, WalkEndpoint endpoint, StationEntrance entrance, List<StopPoint> platforms) {}

@@ -3,7 +3,7 @@
   "reviewedAt": "2026-11-27",
   "walkSpeedMetersPerSecond": 1.33,
   "maxRounds": 6,
-  "settings": "Production WalkingProperties defaults: station entrances on (nearest-only matching within 150 m), stationEntryExitSeconds 60, minimumTransferSeconds 30, defaultSameStopReboardSeconds 60, defaultInStationTransferSeconds 120, gtfsReferenceSpeedMetersPerSecond 1.33",
+  "settings": "Production WalkingProperties defaults: station entrances on (nearest-only matching within 150 m), stationEntryExitMeters 66.5 + stationEntryExitFixedSeconds 10 (60 s at 1.33 m/s), minimumTransferSeconds 30, defaultSameStopReboardSeconds 60, defaultInStationTransferSeconds 120, gtfsReferenceSpeedMetersPerSecond 1.33",
   "arrivalToleranceSeconds": 60,
   "minimalBandDefaultMargin": {
     "minimumSeconds": 120,

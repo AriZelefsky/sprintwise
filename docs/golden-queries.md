@@ -120,7 +120,7 @@ Turning off OTP's stair penalties (`stairsTimeFactor` and `stairsReluctance` bot
 
 **Provisional settings.** These will be redefined in Phase 4:
 
-- `stationEntryExitSeconds` (60 s): fixed time for stairs and fare control at each station end of a *street* walk. Added once to access and egress walks, and twice to street transfers between different stations. It is skipped when the endpoint is the station itself (a routed walk under 1 m), which is how the golden coordinates name stations.
+- Station entry/exit: 60 s at each station end of a *street* walk at 1.33 m/s. It was added as fixed time and, since 2026-11-27, is split into 66.5 m of equivalent distance (scales with speed) plus 10 s fixed (fare gate); see `docs/STATION-ACCESS-ASSUMPTIONS.md`. Added once to access and egress walks and twice to street transfers between different stations. It is skipped when the endpoint is the station itself (within 1 m of a station point), which is how the golden coordinates name stations.
 - `minimumTransferSeconds` (30 s): a floor on every change of vehicle, including the MTA's 0 s cross-platform rules. Timed (held) transfers are exempt.
 
 ## 2. Synthetic exact-answer network
