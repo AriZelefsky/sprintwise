@@ -159,7 +159,19 @@ public final class TransferGraphBuilder {
         Optional<FootpathRouter> router,
         StationEntrances entrances
     ) {
+        return build(stations, router, entrances,
+            StationAccess.uniform(stationEntryExitMeters, stationEntryExitFixedSeconds));
+    }
+
+    /** @param access entry/exit time per station end, by station type (Phase 4.4) */
+    public RaptorTransferGraph build(
+        Stations stations,
+        Optional<FootpathRouter> router,
+        StationEntrances entrances,
+        StationAccess access
+    ) {
         Objects.requireNonNull(stations, "stations");
+        Objects.requireNonNull(access, "access");
         Objects.requireNonNull(router, "router");
         Objects.requireNonNull(entrances, "entrances");
         RaptorNetwork network = stations.network();
@@ -203,7 +215,7 @@ public final class TransferGraphBuilder {
         });
 
         int inStation = addInStationTransfers(stations, builder, ruled, forbidden, router);
-        int street = addStreetTransfers(stations, entrances, builder, ruledStationPairs, forbidden, router);
+        int street = addStreetTransfers(stations, entrances, access, builder, ruledStationPairs, forbidden, router);
 
         RaptorTransferGraph graph = builder.build();
         LOG.info(
@@ -312,6 +324,7 @@ public final class TransferGraphBuilder {
     private int addStreetTransfers(
         Stations stations,
         StationEntrances entrances,
+        StationAccess access,
         RaptorTransferGraph.Builder builder,
         Set<Long> ruledStationPairs,
         Set<Long> forbidden,
@@ -351,11 +364,9 @@ public final class TransferGraphBuilder {
             int x = (int) candidates.get(index)[0];
             int y = (int) candidates.get(index)[1];
             // Leaving one station and entering another: two provisional stair/fare allowances.
-            Footpath forward = path.get().withStationAccess(
-                2 * stationEntryExitMeters,
-                2 * stationEntryExitFixedSeconds
-            );
-            Footpath backward = forward.reversed();
+            // Leaving station x and entering station y; the reverse leaves y and enters x (same total).
+            Footpath forward = access.bothEnds(path.get(), x, y);
+            Footpath backward = access.bothEnds(path.get(), y, x).reversed();
             for (int a : stations.platformsByStation().get(x)) {
                 for (int b : stations.platformsByStation().get(y)) {
                     if (!forbidden.contains(pair(a, b))) {

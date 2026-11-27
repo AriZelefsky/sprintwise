@@ -15,6 +15,7 @@ import com.sprintwise.raptor.RaptorNetworkBuilder;
 import com.sprintwise.raptor.RaptorTransferGraph;
 import com.sprintwise.raptor.RaptorTransitLeg;
 import com.sprintwise.raptor.RaptorWalkLeg;
+import com.sprintwise.transfer.StationAccess;
 import com.sprintwise.transfer.StationEntrances;
 import com.sprintwise.transfer.Stations;
 import com.sprintwise.transfer.TransferGraphBuilder;
@@ -107,9 +108,21 @@ class RealDoorToDoorGoldenIT {
             walking.getMaxEntranceDistanceMeters(),
             walking.getEntranceTieMarginMeters()
         );
+        // Same frozen MTA stations dataset location as the application default.
+        Path mtaStations = osm.toAbsolutePath().getParent().resolve("mta-stations/mta-subway-stations.csv");
+        assumeTrue(Files.isRegularFile(mtaStations), "frozen MTA stations dataset unavailable");
+        StationAccess access = StationAccess.load(
+            stations,
+            Optional.of(mtaStations),
+            walking.getGtfsReferenceSpeedMetersPerSecond(),
+            walking.getStationEntryExitMeters(),
+            walking.getStationEntryExitFixedSeconds()
+        );
         RaptorTransferGraph transfers = new TransferGraphBuilder(TransferGraphBuilder.Settings.from(walking))
-            .build(stations, Optional.of(router), entrances);
-        planner = new JourneyPlanner(catalog, network, transfers, WalkingNetwork.available(router), walking, entrances);
+            .build(stations, Optional.of(router), entrances, access);
+        planner = new JourneyPlanner(
+            catalog, network, transfers, WalkingNetwork.available(router), walking, entrances, access
+        );
     }
 
     @AfterAll

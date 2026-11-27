@@ -16,6 +16,7 @@ import com.sprintwise.raptor.RaptorWalkLeg;
 import com.sprintwise.service.PlanOutcome.Diagnostics;
 import com.sprintwise.service.PlanOutcome.Itinerary;
 import com.sprintwise.service.PlanOutcome.SnapWarning;
+import com.sprintwise.transfer.StationAccess;
 import com.sprintwise.transfer.StationEntrances;
 import com.sprintwise.transfer.Stations;
 import com.sprintwise.walking.Footpath;
@@ -59,6 +60,7 @@ public final class JourneyPlanner {
     private final List<StopPoint> servedStops;
     private final Stations stations;
     private final StationEntrances entrances;
+    private final StationAccess access;
 
     /** Without station entrances: walks start and end at platform coordinates. */
     public JourneyPlanner(
@@ -71,6 +73,7 @@ public final class JourneyPlanner {
         this(feeds, network, transfers, walking, settings, StationEntrances.none());
     }
 
+    /** With entrances but one entry/exit time for every station (the configured default). */
     public JourneyPlanner(
         TransitFeedCatalog feeds,
         RaptorNetwork network,
@@ -79,6 +82,21 @@ public final class JourneyPlanner {
         WalkingProperties settings,
         StationEntrances entrances
     ) {
+        this(feeds, network, transfers, walking, settings, entrances, StationAccess.uniform(
+            settings.getStationEntryExitMeters(), settings.getStationEntryExitFixedSeconds()
+        ));
+    }
+
+    public JourneyPlanner(
+        TransitFeedCatalog feeds,
+        RaptorNetwork network,
+        RaptorTransferGraph transfers,
+        WalkingNetwork walking,
+        WalkingProperties settings,
+        StationEntrances entrances,
+        StationAccess access
+    ) {
+        this.access = Objects.requireNonNull(access, "access");
         this.stations = Stations.of(Objects.requireNonNull(network, "network"));
         this.entrances = Objects.requireNonNull(entrances, "entrances");
         this.feeds = Objects.requireNonNull(feeds, "feeds");
@@ -304,7 +322,7 @@ public final class JourneyPlanner {
             if (platformFallback) {
                 // Each distinct platform coordinate is its own candidate; keep every one.
                 for (StopPoint stop : target.platforms()) {
-                    links.put(stop.index(), withStationAllowance(footpath));
+                    links.put(stop.index(), access.oneEnd(footpath, target.station()));
                 }
             } else if (current == null || footpath.meters() < current.meters()) {
                 best.put(target.station(), footpath);
@@ -312,16 +330,8 @@ public final class JourneyPlanner {
             }
         }
         best.forEach((station, footpath) -> bestPlatforms.get(station)
-            .forEach(stop -> links.put(stop.index(), withStationAllowance(footpath))));
+            .forEach(stop -> links.put(stop.index(), access.oneEnd(footpath, station))));
         return links;
-    }
-
-    /** Adds the provisional station entry/exit allowance to a street walk into or out of a station. */
-    private Footpath withStationAllowance(Footpath footpath) {
-        return footpath.withStationAccess(
-            settings.getStationEntryExitMeters(),
-            settings.getStationEntryExitFixedSeconds()
-        );
     }
 
     private record Target(int station, WalkEndpoint endpoint, StationEntrance entrance, List<StopPoint> platforms) {}

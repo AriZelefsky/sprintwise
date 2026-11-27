@@ -37,11 +37,20 @@ What each part covers:
 
 ## What is implemented today
 
-- **Every station uses one class for now:** "subway, normal underground", 66.5 m plus 10 s (60 s at 1.33 m/s), via `sprintwise.walking.station-entry-exit-meters` and `station-entry-exit-fixed-seconds`. Assigning each station its type is Phase 4.4.
-  - Subway types can come from the MTA's published station structure data, if that dataset is added to the snapshot (an open decision).
-  - LIRR types can come from OSM tags plus a short hand-checked list.
+- **Every station has a type (since 2026-11-27).**
+  - **Subway:** from the MTA open-data "Subway Stations" dataset (data.ny.gov `39hk-dx4f`), frozen in `data/mta-stations/mta-subway-stations.csv`. All 496 stations join on the GTFS parent stop ID. Mapping: `Subway` → normal underground; `Elevated`, `Viaduct`, `Embankment` → elevated; `At Grade`, `Open Cut` → at grade.
+  - **LIRR:** open-air by default.
+  - **Overrides:** a hand-checked list in `backend/src/main/resources/station-type-overrides.csv`, one reason per line, covers deep stations (South Ferry, 34 St–Hudson Yards, Lexington Av/63 St, Roosevelt Island), elevator-dependent stations (181 St, 191 St and 168 St on the 1, and 190 St on the A), and the LIRR's Penn, Grand Central Madison, Atlantic Terminal, Jamaica, Woodside, and Valley Stream.
+  - **On the frozen snapshot:** 275 underground, 163 elevated, 50 at grade, and 4 deep subway stations, plus 4 elevator-dependent ones; 120 open-air, 3 elevated, and 3 terminal LIRR stations.
+  - Feeds with no type source (test feeds) use the configured default of 66.5 m plus 10 s.
 - **The split already works.** The distance part scales with the requester's walking speed; the fixed part does not. In the debug JSON, walk legs show `stationEquivalentMeters` and `stationFixedSeconds`, and `distanceMeters` remains the real street distance.
 - **Sprinting is not implemented yet (Phase 6).** When it is, it may shorten the distance part only, at sprint speed and against the sprint budget, and never the fixed part.
+
+## Open questions for real-life checking
+
+- **Grand Central Madison (240 s per end)** makes PER-08 (Gourmet Glatt → PwC) 72 s later than OTP's cautious run, so PER-08 is a known failure. The value has not been tuned to pass the test. The owner's real-life platform-to-street time there should set it.
+- **181 St on the A** is deep but not in the override list; it is typed as normal underground.
+- The **elevated LIRR list** (Jamaica, Woodside, Valley Stream) is partial. Other elevated or embankment stations are still open-air.
 
 ## Known simplifications
 

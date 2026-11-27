@@ -94,6 +94,22 @@ download_gtfs_feed() {
 download_gtfs_feed "mta" "https://rrgtfsfeeds.s3.amazonaws.com/gtfs_subway.zip" "data/gtfs/mta"
 download_gtfs_feed "lirr" "https://rrgtfsfeeds.s3.amazonaws.com/gtfslirr.zip" "data/gtfs/lirr"
 
+# --- MTA Subway Stations (station structure: Subway / Elevated / At Grade / ...) ---
+# Open data from data.ny.gov, dataset 39hk-dx4f. Used for station entry/exit times
+# (docs/STATION-ACCESS-ASSUMPTIONS.md). Part of the frozen snapshot from 2026-11-27.
+MTA_STATIONS_FILE="data/mta-stations/mta-subway-stations.csv"
+if [ -f "$MTA_STATIONS_FILE" ]; then
+  echo "MTA stations dataset already exists, skipping download."
+else
+  mkdir -p "data/mta-stations"
+  if curl -L -o "$MTA_STATIONS_FILE" "https://data.ny.gov/api/views/39hk-dx4f/rows.csv?accessType=DOWNLOAD"; then
+    echo "MTA stations dataset saved to $MTA_STATIONS_FILE"
+  else
+    echo "Error: MTA stations dataset download failed (curl error)."
+    exit 1
+  fi
+fi
+
 # --- OTP jar ---
 OTP_VERSION="2.9.0"
 OTP_JAR="otp-shaded-${OTP_VERSION}.jar"

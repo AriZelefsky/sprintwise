@@ -9,6 +9,7 @@ import com.sprintwise.raptor.RaptorTransferGraph;
 import com.sprintwise.service.JourneyPlanner;
 import com.sprintwise.service.RaptorRoutingService;
 import com.sprintwise.service.TransitFeedCatalog;
+import com.sprintwise.transfer.StationAccess;
 import com.sprintwise.transfer.StationEntrances;
 import com.sprintwise.transfer.Stations;
 import com.sprintwise.transfer.TransferGraphBuilder;
@@ -16,6 +17,9 @@ import com.sprintwise.walking.CachingFootpathRouter;
 import com.sprintwise.walking.GraphHopperFootpathRouter;
 import com.sprintwise.walking.OsmEntranceReader;
 import com.sprintwise.walking.WalkingNetwork;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.properties.ConfigurationPropertiesBinding;
@@ -126,15 +130,35 @@ public class TransitConfiguration {
         }
     }
 
+    /** Phase 4.4: entry/exit time per station by type; the configured default when disabled. */
+    @Bean
+    StationAccess stationAccess(Stations stations, WalkingProperties walking) {
+        if (!walking.isUseStationTypes()) {
+            return StationAccess.uniform(walking.getStationEntryExitMeters(), walking.getStationEntryExitFixedSeconds());
+        }
+        Path mta = walking.getMtaStationsPath();
+        if (!Files.isRegularFile(mta)) {
+            LOG.warn("MTA stations dataset not found at {}; subway stations use the default entry/exit time", mta);
+        }
+        return StationAccess.load(
+            stations,
+            Files.isRegularFile(mta) ? Optional.of(mta) : Optional.empty(),
+            walking.getGtfsReferenceSpeedMetersPerSecond(),
+            walking.getStationEntryExitMeters(),
+            walking.getStationEntryExitFixedSeconds()
+        );
+    }
+
     @Bean
     RaptorTransferGraph raptorTransferGraph(
         Stations stations,
         WalkingNetwork walkingNetwork,
         StationEntrances entrances,
+        StationAccess access,
         WalkingProperties walking
     ) {
         return new TransferGraphBuilder(TransferGraphBuilder.Settings.from(walking))
-            .build(stations, walkingNetwork.router(), entrances);
+            .build(stations, walkingNetwork.router(), entrances, access);
     }
 
     @Bean
@@ -159,8 +183,9 @@ public class TransitConfiguration {
         RaptorTransferGraph transfers,
         WalkingNetwork walkingNetwork,
         WalkingProperties walking,
-        StationEntrances entrances
+        StationEntrances entrances,
+        StationAccess access
     ) {
-        return new JourneyPlanner(catalog, network, transfers, walkingNetwork, walking, entrances);
+        return new JourneyPlanner(catalog, network, transfers, walkingNetwork, walking, entrances, access);
     }
 }

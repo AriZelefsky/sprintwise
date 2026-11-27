@@ -3,7 +3,7 @@
   "reviewedAt": "2026-11-27",
   "walkSpeedMetersPerSecond": 1.33,
   "maxRounds": 6,
-  "settings": "Production WalkingProperties defaults: station entrances on (nearest-only matching within 150 m), stationEntryExitMeters 66.5 + stationEntryExitFixedSeconds 10 (60 s at 1.33 m/s), minimumTransferSeconds 30, defaultSameStopReboardSeconds 60, defaultInStationTransferSeconds 120, gtfsReferenceSpeedMetersPerSecond 1.33",
+  "settings": "Production WalkingProperties defaults: station entrances on (nearest-only matching within 150 m), station types per station (MTA Subway Stations dataset + LIRR default + overrides; docs/STATION-ACCESS-ASSUMPTIONS.md), minimumTransferSeconds 30, defaultSameStopReboardSeconds 60, defaultInStationTransferSeconds 120, gtfsReferenceSpeedMetersPerSecond 1.33",
   "arrivalToleranceSeconds": 60,
   "minimalBandDefaultMargin": {
     "minimumSeconds": 120,
@@ -101,24 +101,24 @@
     },
     {
       "id": "NYC-10",
-      "arrival": "2026-08-13T09:51:00-04:00",
+      "arrival": "2026-08-13T09:53:00-04:00",
       "transitRouteIds": [
         "lirr:4",
-        "mta:3"
+        "mta:2"
       ],
-      "review": "LIRR to Penn, 325 m street walk plus the provisional 2 x 60 s station allowance to 34 St-Penn Station, then the 3 one stop. Equals minimal OTP."
+      "review": "LIRR to Penn, entrance-to-entrance change to 34 St-Penn (1/2/3) with the Penn LIRR and underground-subway station times, 2 to Times Sq. Equals cautious OTP since Phase 4.4 station types (Penn LIRR is 120 s per end)."
     },
     {
       "id": "NYC-11",
       "arrival": "2026-08-13T09:03:37-04:00",
       "transitRouteIds": [
         "lirr:4",
-        "mta:E",
+        "mta:A",
         "mta:L"
       ],
-      "review": "LIRR to Penn, entrance-to-entrance change to the 8 Av line (154 s), E to 14 St, the MTA's 90 s 14 St -> 8 Av transfer, L to Union Sq, 104 m walk.",
+      "review": "LIRR to Penn, entrance-to-entrance change to the 8 Av line, A to 14 St, the MTA's 90 s 14 St -> 8 Av transfer, L to Union Sq, short walk.",
       "minimalBandAllowanceSeconds": 360,
-      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn A/C/E as a 588 m, 636 s walk (SprintWise: 154 s between facing entrances) and times 14 St A/C/E -> 8 Av L at 404 s against the MTA's 90 s. The true Penn concourse time is uncertain; calibrate in Phase 4.4."
+      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn A/C/E as a 588 m, 636 s walk (SprintWise: 214 s between facing entrances, including the Penn LIRR and underground-subway station times) and times 14 St A/C/E -> 8 Av L at 404 s against the MTA's 90 s. The true Penn concourse time is uncertain; calibrate in Phase 4.4."
     },
     {
       "id": "NYC-12",
@@ -208,15 +208,15 @@
     },
     {
       "id": "NYC-21",
-      "arrival": "2026-08-13T08:54:00-04:00",
+      "arrival": "2026-08-13T08:55:30-04:00",
       "transitRouteIds": [
         "lirr:10",
         "lirr:4",
-        "mta:E"
+        "mta:A"
       ],
-      "review": "LIRR Mineola to Jamaica, change for Penn, entrance-to-entrance change to the 8 Av line (34 m + 2 x 60 s = 154 s), E to 14 St.",
+      "review": "LIRR Mineola to Jamaica, change for Penn, entrance-to-entrance change to the 8 Av line (Penn LIRR 120 s + underground subway 60 s station times), A to 14 St.",
       "minimalBandAllowanceSeconds": 540,
-      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn A/C/E as a 588 m, 636 s walk (SprintWise: 154 s between facing entrances), so it misses the earlier 8 Av train. The true Penn concourse time is uncertain; calibrate in Phase 4.4."
+      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn A/C/E as a 588 m, 636 s walk (SprintWise: 214 s between facing entrances, including the Penn LIRR and underground-subway station times), so it misses the earlier 8 Av train. The true Penn concourse time is uncertain; calibrate in Phase 4.4."
     },
     {
       "id": "NYC-22",
@@ -229,26 +229,28 @@
     },
     {
       "id": "PER-01",
-      "arrival": "2026-08-13T09:14:26-04:00",
+      "arrival": "2026-08-13T09:15:36-04:00",
       "transitRouteIds": [
         "lirr:7",
         "lirr:3",
         "mta:A",
         "mta:1"
       ],
-      "review": "Woodmere (via its mapped entrance) to Jamaica, change for Penn, entrance-to-entrance change to the 8 Av line (154 s), A, the MTA's transfer to the 1, 1 to 181 St, walk to YU via the 181st Street entrance.",
+      "review": "Woodmere (open-air, 15 s) to Jamaica, change for Penn, entrance-to-entrance change to the 8 Av line, A, the MTA's transfer to the 1, 1 to 181 St (elevator-dependent, 130 s), walk to YU.",
       "minimalBandAllowanceSeconds": 660,
-      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn as a 588 m, 636 s walk (SprintWise: 154 s between facing entrances), and takes 612 s for the 584 m from 181 St to YU (181 St is a deep, elevator-served station; SprintWise: 476 s)."
+      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn as a 588 m, 636 s walk (SprintWise: 214 s between facing entrances, including the Penn LIRR and underground-subway station times), and takes 612 s for the 584 m from 181 St to YU (181 St is a deep, elevator-served station; SprintWise: 476 s)."
     },
     {
       "id": "PER-02",
-      "arrival": "2026-08-13T17:49:26-04:00",
+      "arrival": "2026-08-13T17:09:12-04:00",
       "transitRouteIds": [
         "lirr:7",
-        "lirr:1",
-        "mta:1"
+        "lirr:10",
+        "mta:A"
       ],
-      "review": "Woodmere to Jamaica, change for Penn, street walk plus station allowance to the 1, 1 to 181 St, walk to YU via the 181st Street entrance. Inside the margin of minimal OTP."
+      "review": "Woodmere (open-air, 15 s): the walk reaches the platform at exactly 15:36:00 and catches the 15:36 train with zero spare seconds; Jamaica, change for Penn, entrance-to-entrance change to the 8 Av line, A to 181 St (A), 1,013 m walk to YU.",
+      "minimalBandAllowanceSeconds": 2640,
+      "allowanceReason": "OTP's walk to Woodmere takes 378 s (478 m), reaching the platform at 15:36:18 and missing the 15:36 train; the next is 16:18, 42 min later. SprintWise's 351 s (446 m via the mapped entrance + 15 s open-air platform) makes it with zero margin. Model-correct but fragile: the Phase 8 catch margin applies."
     },
     {
       "id": "PER-03",
@@ -264,13 +266,13 @@
     },
     {
       "id": "PER-04",
-      "arrival": "2026-08-16T22:30:36-04:00",
+      "arrival": "2026-08-16T22:29:51-04:00",
       "transitRouteIds": [
-        "mta:1",
+        "mta:A",
         "mta:GS",
         "lirr:7"
       ],
-      "review": "KNOWN FAILURE (owner decision 2026-11-26: no exception; stays failing until Phase 4.4): 18 s later than cautious OTP on the same 22:24 LIRR arrival at Woodmere. Since Phase 4.3 the walk to the school goes via Woodmere's mapped entrance (446 m, was 594 m), but 446 m at 1.33 m/s + the provisional 60 s exit allowance (396 s) still exceeds OTP's 378 s. Remaining cause: a 60 s exit allowance at an open-air LIRR platform."
+      "review": "1 is now elevator-dependent at 181 St (130 s), so SprintWise uses the A at 181 St, then the S to Grand Central, Grand Central Madison (very deep, 240 s), 21:39 to Woodmere, walk via the Woodmere entrance. Passes since Phase 4.4 station types (Woodmere open-air 15 s)."
     },
     {
       "id": "PER-05",
@@ -291,45 +293,41 @@
     },
     {
       "id": "PER-07",
-      "arrival": "2026-08-13T08:17:44-04:00",
+      "arrival": "2026-08-13T08:20:44-04:00",
       "transitRouteIds": [
         "lirr:7",
         "lirr:8"
       ],
-      "review": "Walk to Woodmere via its mapped entrance (382 m + 60 s), 07:22 to Jamaica, change for Grand Central Madison, walk to PwC via the LIRR Concourse entrance. Passes since Phase 4.3: before entrances the 530 m walk to the stop coordinate missed the 07:22 by 39 s and arrived 08:41:35."
+      "review": "Walk to Woodmere via its entrance (open-air, 15 s), 07:22 to Jamaica, change for Grand Central Madison, walk to PwC (Grand Central Madison very deep, 240 s)."
     },
     {
       "id": "PER-08",
-      "arrival": "2026-08-13T09:43:44-04:00",
+      "arrival": "2026-08-13T09:46:44-04:00",
       "transitRouteIds": [
         "lirr:7",
         "lirr:2"
       ],
-      "review": "Walk to Woodmere via its entrance, LIRR to Jamaica, change for Grand Central Madison, walk to PwC via the LIRR Concourse entrance. Passes since Phase 4.3 (it was 3 s later than cautious OTP)."
+      "review": "KNOWN FAILURE (owner decision 2026-11-26: no exception): 72 s later than cautious OTP since Phase 4.4: Grand Central Madison is assumed very deep (240 s per station end, docs/STATION-ACCESS-ASSUMPTIONS.md), so the walk to PwC is 536 m + 319 m equivalent = 644 s against OTP's 572 s. Awaiting the owner's real-life Grand Central Madison exit time; the value is not tuned to pass the test."
     },
     {
       "id": "PER-09",
-      "arrival": "2026-08-13T08:26:26-04:00",
+      "arrival": "2026-08-13T08:27:36-04:00",
       "transitRouteIds": [
         "mta:1",
         "mta:3",
         "mta:1"
       ],
-      "review": "Walk to 181 St via the 181st Street entrance, 1 to 96 St, 3 express to Chambers St, 1 to South Ferry, 74 m walk via the nearest South Ferry exit to 1 New York Plaza.",
-      "minimalBandAllowanceSeconds": 240,
-      "allowanceReason": "Same South Ferry arrival as minimal OTP (08:24:30); the whole difference is the last walk: OTP takes 266 s for 160 m out of the deep South Ferry station, SprintWise 116 s (74 m via the nearest mapped exit + the provisional 60 s allowance). Calibrate South Ferry's exit time in Phase 4.4."
+      "review": "Walk to 181 St, 1 to 96 St, 3 express to Chambers St, 1 to South Ferry (deep, 130 s), short walk to 1 New York Plaza."
     },
     {
       "id": "PER-10",
-      "arrival": "2026-08-13T09:26:26-04:00",
+      "arrival": "2026-08-13T09:27:36-04:00",
       "transitRouteIds": [
         "mta:1",
         "mta:2",
         "mta:1"
       ],
-      "review": "Walk to 191 St, 1 to 96 St, 2 express to 14 St, 1 to South Ferry, 74 m walk via the nearest South Ferry exit to 1 New York Plaza.",
-      "minimalBandAllowanceSeconds": 240,
-      "allowanceReason": "Same reason as PER-09: the whole difference is the last walk out of the deep South Ferry station (OTP 266 s, SprintWise 116 s with the provisional 60 s allowance). Calibrate in Phase 4.4."
+      "review": "Walk to 191 St, 1 to 96 St, 2 express to 14 St, 1 to South Ferry (deep, 130 s), short walk to 1 New York Plaza."
     }
   ]
 }

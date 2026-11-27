@@ -884,7 +884,11 @@ For two different boardable stops, in precedence order:
 Two provisional constants (`WalkingProperties`, to be replaced in Phase 4) add
 realism:
 
-- Station entry/exit is `stationEntryExitMeters` (66.5 m equivalent distance,
+- Station entry/exit comes from each station's type (`StationAccess`,
+  `StationType`): the MTA Subway Stations dataset in `data/mta-stations/`, an LIRR
+  open-air default, and `station-type-overrides.csv`. A street transfer adds the
+  exit of one station and the entry of the other. Untyped stations (test feeds)
+  use the default `stationEntryExitMeters` (66.5 m equivalent distance,
   stored as `Footpath.stationMeters`, which scales with speed) plus
   `stationEntryExitFixedSeconds` (10 s, stored as `Footpath.fixedSeconds`). That
   is 60 s at 1.33 m/s. It is added twice on street transfers between stations and
@@ -987,7 +991,7 @@ there is no street graph.
 | Check | Command | Result |
 |---|---|---|
 | Unit and synthetic suite | `mvn test` | 127 tests, including `SyntheticDoorToDoorGoldenTest`, `RaptorWalkingRoundRouterTest`, `TransferGraphBuilderTest`, `TransferRuleLoadingTest`, `PlanDebugControllerTest`, and the startup-path regression `RelativeFeedPathBindingTest` |
-| Frozen NYC and personal goldens, door to door | `mvn verify -Preal-door-to-door` | NYC 22/22 and personal 9/10 pass all four checks; PER-04 is the one known failure, 18 s late because of the Woodmere exit allowance (later than cautious OTP; see `docs/golden-queries.md` §3). For the passing cases the checks are: reachable, never later than cautious OTP, within the minimal-OTP band or a reviewed allowance, and matching `sprintwise-real-expected.json`. A deliberately broken copy of the golden files fails as expected |
+| Frozen NYC and personal goldens, door to door | `mvn verify -Preal-door-to-door` | NYC 22/22 and personal 9/10 pass all four checks; PER-08 is the one known failure, 72 s late because of the assumed Grand Central Madison exit time (later than cautious OTP; see `docs/golden-queries.md` §3). For the passing cases the checks are: reachable, never later than cautious OTP, within the minimal-OTP band or a reviewed allowance, and matching `sprintwise-real-expected.json`. A deliberately broken copy of the golden files fails as expected |
 | Existing real-feed profiles | `mvn verify -P<profile>` for all six earlier profiles | All pass unchanged |
 
 ## A concrete row from file to JSON

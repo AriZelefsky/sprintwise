@@ -1,0 +1,17 @@
+# Hand-checked station types that the MTA structure field (subway) or the LIRR
+# default (open-air) gets wrong. Values per type: docs/STATION-ACCESS-ASSUMPTIONS.md.
+# feed,stop_id,type,reason
+mta,142,SUBWAY_DEEP,South Ferry (1): the 2009 station is deep below the old loop; long stairs and escalators
+mta,726,SUBWAY_DEEP,34 St-Hudson Yards (7): very deep; long escalator banks
+mta,B08,SUBWAY_DEEP,Lexington Av/63 St (F/Q): deep; long escalators
+mta,B06,SUBWAY_DEEP,Roosevelt Island (F): one of the deepest stations; long escalators
+mta,111,SUBWAY_DEEP_ELEVATOR,181 St (1): deep; street access mainly by elevator
+mta,110,SUBWAY_DEEP_ELEVATOR,191 St (1): deep; elevators or a long tunnel from Broadway
+mta,112,SUBWAY_DEEP_ELEVATOR,168 St-Washington Hts (1): deep; access by elevator
+mta,A05,SUBWAY_DEEP_ELEVATOR,190 St (A): deep; access by elevator
+lirr,237,LIRR_PENN,Penn Station: concourse levels below the street
+lirr,349,LIRR_VERY_DEEP,Grand Central Madison: very deep; long escalators
+lirr,241,LIRR_UNDERGROUND_TERMINAL,Atlantic Terminal: underground terminal one level down
+lirr,102,LIRR_ELEVATED,Jamaica: elevated platforms
+lirr,214,LIRR_ELEVATED,Woodside: elevated platforms
+lirr,211,LIRR_ELEVATED,Valley Stream: elevated platforms

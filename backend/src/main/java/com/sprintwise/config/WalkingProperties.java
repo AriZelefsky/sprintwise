@@ -82,6 +82,14 @@ public final class WalkingProperties {
     /** Access/egress routes this many of a station's entrances nearest the endpoint and keeps the shortest. */
     private int entrancesRoutedPerStation = 3;
 
+    /**
+     * Phase 4.4: entry/exit time per station by type. Subway types come from this frozen
+     * copy of the MTA open-data "Subway Stations" dataset (Structure column); LIRR
+     * stations default to open-air; both are overridden by station-type-overrides.csv.
+     */
+    private boolean useStationTypes = true;
+    private Path mtaStationsPath = Path.of("../data/mta-stations/mta-subway-stations.csv");
+
     /** Snaps farther than this from the street graph are reported as warnings. */
     private double snapWarningMeters = 50;
     private int footpathCacheEntries = 200_000;
@@ -260,6 +268,22 @@ public final class WalkingProperties {
 
     public void setEntrancesRoutedPerStation(int entrancesRoutedPerStation) {
         this.entrancesRoutedPerStation = entrancesRoutedPerStation;
+    }
+
+    public boolean isUseStationTypes() {
+        return useStationTypes;
+    }
+
+    public void setUseStationTypes(boolean useStationTypes) {
+        this.useStationTypes = useStationTypes;
+    }
+
+    public Path getMtaStationsPath() {
+        return mtaStationsPath;
+    }
+
+    public void setMtaStationsPath(Path mtaStationsPath) {
+        this.mtaStationsPath = mtaStationsPath;
     }
 
     public double getSnapWarningMeters() {

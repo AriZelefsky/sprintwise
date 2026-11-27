@@ -176,6 +176,8 @@ Weekday trips use Thursday 2026-08-13; the weekend return uses Sunday 2026-08-16
 | `PER-09` | Thu 08-13 07:30 | Yeshiva University → Morgan Stanley (1 New York Plaza) | 08:32:26 | 08:28:56 | 08:27:39 | Pass |
 | `PER-10` | Thu 08-13 08:30 | Yeshiva University → Morgan Stanley (1 New York Plaza) | 09:32:26 | 09:28:56 | 09:27:39 | Pass |
 
+**Update 2026-11-27 (Phase 4.4 station types).** PER-04 passes (Woodmere is open-air, 15 s). **PER-08 is now the only known failure:** 72 s later than cautious OTP, because Grand Central Madison is assumed very deep (240 s per end). The real-life time should settle it. PER-02 now catches the 15:36 from Woodmere with zero spare seconds, 42 min earlier than OTP.
+
 **Update 2026-11-27 (Phase 4.3 station entrances).** PER-06, PER-07, and PER-08 now pass; PER-07 catches the 07:22 at Woodmere and arrives 08:17:44. **PER-04 is the only known failure left:** 18 s later than cautious OTP, caused by the 60 s exit allowance at Woodmere's open-air platform (Phase 4.4). The table above shows the results reviewed on 2026-11-26; the current reviewed results are in `sprintwise-real-expected.json`.
 
 **Known failures as first recorded (owner decision 2026-11-26: no exceptions).** PER-04, PER-06, PER-07, and PER-08 were later than cautious OTP. They are left failing, so `mvn verify -Preal-door-to-door`, and `GoldenFixtureIntegrityTest` in `mvn test`, fail until Phase 4.3/4.4 fix how walks start and end at stations. Every cause has been verified:
