@@ -23,6 +23,7 @@ Build incrementally. Each phase must compile, run, and pass its own checks befor
 | 8 | Reliability margins and GTFS-Realtime | |
 | 9 | Product `/plan` API and minimal frontend | |
 | 10 | Operations: CI goldens, data refresh, deployment | |
+| 11 | City portability: fork, plug in another city's data, add goldens, run | Planned; can start any time after Phase 4 |
 
 The current implementation is described file by file in `CURRENT-ARCHITECTURE.md`.
 
@@ -41,6 +42,17 @@ A multimodal trip planner that finds **Pareto-optimal** journeys under:
 Walk legs are measured by **GraphHopper** on `data/nyc-metro.osm.pbf` and timed by SprintWise's speed model. Ride legs come from **GTFS** (`data/gtfs/mta/`, `data/gtfs/lirr/`). Search nodes are boardable GTFS stops plus the origin and destination; street vertices live inside GraphHopper.
 
 For the first sprint version, the sprint budget is **journey-wide and non-rechargeable**: sprint seconds spent on an access, transfer, or egress walk stay spent for the rest of the journey. Recharge is post-MVP.
+
+### Portability goal
+
+Someone should be able to **fork this repo and run it for another city** by:
+
+1. Replacing (or adding to) the data loading: that city's GTFS feeds, an OSM extract, and optionally a station-details source.
+2. Cleaning that data into SprintWise's documented input forms.
+3. Writing that city's golden trips.
+4. Running it, with no Java changes.
+
+The routing engine is already city-neutral. What stands in the way today is New York specifics in code and config. Phase 11 removes them. Until then, new code should not add more: no feed IDs, agency names, or city-specific rules in Java.
 
 ### Data snapshot policy
 
@@ -402,6 +414,37 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
 - Deployment sizing (measure heap with both feeds plus GraphHopper; the current tests use 8 GB to be safe).
 - **Coverage expansion.** MTA buses are not in the snapshot. The README promises bus stops, and bus feeds are roughly 10× the subway's stop-time volume, so treat them as a performance project with their own goldens.
 
+### Phase 11: city portability (fork and plug in another city)
+
+**Goal:** the portability goal above. A fork for another city changes data, config, and golden files only.
+
+**What is New York specific today (to remove):**
+
+- **Feed IDs in code.** `StationAccess` gives every station in the feed named `lirr` the LIRR open-air type, and treats the feed named `mta` as the one the MTA Subway Stations dataset joins to.
+- **A city-specific station dataset.** The MTA "Subway Stations" CSV, with its own columns (`GTFS Stop ID`, `Structure`) and values (`Elevated`, `Open Cut`, ...), is read directly by `StationAccess`.
+- **Station type names and values.** `StationType` (`LIRR_PENN`, `SUBWAY_DEEP`, ...) are New York categories with New York times.
+- **The data snapshot.** `scripts/download-data.sh`, the OSM clip box in `data/manifest.yml`, and the default paths in `application.yml` all point to New York.
+- **Tests.** The goldens, OTP baselines, and the latency benchmark (New York time zone, dates, feed names) are New York only.
+
+**Build:**
+
+- **Feeds and their defaults in config.** Each feed is listed in config with its ID, path, and a default station type (for example `lirr: { path: ..., defaultStationType: OPEN_AIR_RAIL }`). No Java code mentions `mta` or `lirr`.
+- **One generic station-details file.** A documented CSV, for example `feed,stop_id,station_type,reason`, is the only station-details input the engine reads. Station types become a generic set (open-air, elevated, normal underground, deep, elevator-dependent, terminal, ...), each with its distance and fixed seconds in config, so a city can change the times without code changes.
+- **Converters live outside the engine.** The MTA dataset reader becomes a converter script that writes the generic file. Another city writes its own converter, or fills the file in by hand. With no file, every station uses the feed's default type.
+- **A documented input contract** (`docs/CITY-DATA.md`), the "cleaned" form a fork must produce:
+  - GTFS requirements: parent stations for multi-platform stations; `transfers.txt` optional (the defaults apply without it); calendar and calendar dates; the features SprintWise does not support yet, such as frequency-based trips (check and list them).
+  - OSM: one extract covering every station plus a walking margin. Entrance tags are used when present.
+  - The station-details CSV format and the station types.
+- **Data validation report at startup.** It lists stations without a parent station, stations not on the street graph (the 4.2 snap report), stations without entrances, stations without a type, and unsupported GTFS features. A fork sees what still needs cleaning before trusting any answer.
+- **City-neutral tests.** The golden test harness reads its cases, time zone, and expected results from files. The latency benchmark takes its date and time zone from config. A fork adds a golden folder for its city; the New York goldens stay as the reference city.
+- **A second-city trial.** Fork for one other city with public GTFS and OSM (for example a single-agency city). Write down every step that still needed code. The phase is done when that list is empty.
+
+**Done when:** a fork can run another city by changing only data, config, and golden files; the input contract is documented; the startup report shows what is missing; and the second-city trial needed no Java changes.
+
+**Defer:** multi-city in one running instance; automatic station-type inference from OSM (a possible later converter).
+
+**Why one city (metro area) per instance, not the whole country:** memory is part of it. New York alone (two feeds plus GraphHopper) is run with an 8 GB heap, and a nationwide street graph and timetable would need far more. The bigger reason is trust: each city's data needs its own cleaning and its own golden trips before its answers can be believed, and almost no trip uses two cities' local transit, so one big instance adds cost without better answers. Each city runs as its own fork or deployment.
+
 ---
 
 ## Phase dependency graph
@@ -428,6 +471,8 @@ Phase 8 (reliability + RT)   Phase 9 (API + frontend; may start once 7 lands)
     +------------+------------+
                  v
           Phase 10 (operations, coverage)
+
+Phase 11 (city portability) can run any time after Phase 4, in parallel with 5-10.
 ```
 
 User-facing sprint advice ships only after Phase 8.
@@ -496,3 +541,4 @@ Implemented ones are under `sprintwise.walking.*` in `application.yml` / `Walkin
 - Sprint advice is suppressed when savings are below `minSprintPayoffMinutes` or the catch margin is unsafe.
 - The baseline `T₀` is the engine's own no-sprint plan on the same map, speed, and transfer rules.
 - Golden queries pass regression after every phase merge.
+- A fork can run SprintWise for another city by replacing data, config, and golden files only (Phase 11).
