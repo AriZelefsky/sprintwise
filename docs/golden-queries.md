@@ -71,6 +71,8 @@ Every case must pass all four checks:
 3. **Not much earlier than minimal OTP.** At most `max(120 s, 3% of minimal OTP's trip)` earlier, unless the case has a reviewed `minimalBandAllowanceSeconds` with an `allowanceReason`. Minimal OTP is not a true lower bound: it times many MTA in-station transfers at 1.5–2× the MTA's published `min_transfer_time` (for example 267 s versus the published 180 s at 74 St ↔ Roosevelt Av). So a correct answer can beat it, but every such case needs a written, verified reason. Never loosen the default margin to make a case pass.
 4. **Matches the reviewed SprintWise result:** arrival within 60 s and the same sequence of transit routes. This catches regressions inside the band.
 
+**What is edited by hand, and what is not.** Allowances and reviewed results are test expectations only; they never change routing. Routing parameters (entrance matching, station allowance, transfer floor) are global rules applied to every station. When a golden case exposes a problem, the fix is a general rule, never a per-case value.
+
 `GoldenFixtureIntegrityTest` (in `mvn test`) checks that all three files cover the same cases, that every allowance has a reason, and that no reviewed result is later than cautious OTP.
 
 ### Results reviewed 2026-11-26 (NYC-01 to NYC-10) and Phase 4.1 (NYC-11 to NYC-22)
@@ -174,7 +176,9 @@ Weekday trips use Thursday 2026-08-13; the weekend return uses Sunday 2026-08-16
 | `PER-09` | Thu 08-13 07:30 | Yeshiva University → Morgan Stanley (1 New York Plaza) | 08:32:26 | 08:28:56 | 08:27:39 | Pass |
 | `PER-10` | Thu 08-13 08:30 | Yeshiva University → Morgan Stanley (1 New York Plaza) | 09:32:26 | 09:28:56 | 09:27:39 | Pass |
 
-**Known failures (owner decision 2026-11-26: no exceptions).** PER-04, PER-06, PER-07, and PER-08 are later than cautious OTP. They are left failing, so `mvn verify -Preal-door-to-door`, and `GoldenFixtureIntegrityTest` in `mvn test`, fail until Phase 4.3/4.4 fix how walks start and end at stations. Every cause has been verified:
+**Update 2026-11-27 (Phase 4.3 station entrances).** PER-06, PER-07, and PER-08 now pass; PER-07 catches the 07:22 at Woodmere and arrives 08:17:44. **PER-04 is the only known failure left:** 18 s later than cautious OTP, caused by the 60 s exit allowance at Woodmere's open-air platform (Phase 4.4). The table above shows the results reviewed on 2026-11-26; the current reviewed results are in `sprintwise-real-expected.json`.
+
+**Known failures as first recorded (owner decision 2026-11-26: no exceptions).** PER-04, PER-06, PER-07, and PER-08 were later than cautious OTP. They are left failing, so `mvn verify -Preal-door-to-door`, and `GoldenFixtureIntegrityTest` in `mvn test`, fail until Phase 4.3/4.4 fix how walks start and end at stations. Every cause has been verified:
 
 - **The provisional 60 s station allowance also applies at open-air LIRR platforms.** In PER-07 it makes SprintWise reach Woodmere at 07:22:39 and miss the 07:22 train that OTP catches (a 16 min penalty). It also explains PER-06 (+64 s) and PER-08 (+3 s at Grand Central Madison).
 - **GraphHopper joins the Woodmere LIRR stop to a street about 100 m further than OTP's platform link** (PER-04, +129 s, and part of PER-06).

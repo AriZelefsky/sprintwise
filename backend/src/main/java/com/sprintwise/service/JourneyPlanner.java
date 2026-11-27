@@ -16,7 +16,11 @@ import com.sprintwise.raptor.RaptorWalkLeg;
 import com.sprintwise.service.PlanOutcome.Diagnostics;
 import com.sprintwise.service.PlanOutcome.Itinerary;
 import com.sprintwise.service.PlanOutcome.SnapWarning;
+import com.sprintwise.transfer.StationEntrances;
+import com.sprintwise.transfer.Stations;
 import com.sprintwise.walking.Footpath;
+import com.sprintwise.walking.FootpathSource;
+import com.sprintwise.walking.StationEntrance;
 import com.sprintwise.walking.FootpathRouter;
 import com.sprintwise.walking.GeoPoint;
 import com.sprintwise.walking.WalkEndpoint;
@@ -43,7 +47,7 @@ import java.util.TreeMap;
  */
 public final class JourneyPlanner {
 
-    /** Below this routed length an endpoint is treated as standing at the station. */
+    /** Within this straight-line distance of a station or platform point, an endpoint is at the station. */
     static final double AT_STATION_METERS = 1.0;
 
     private final TransitFeedCatalog feeds;
@@ -53,7 +57,10 @@ public final class JourneyPlanner {
     private final WalkingNetwork walking;
     private final WalkingProperties settings;
     private final List<StopPoint> servedStops;
+    private final Stations stations;
+    private final StationEntrances entrances;
 
+    /** Without station entrances: walks start and end at platform coordinates. */
     public JourneyPlanner(
         TransitFeedCatalog feeds,
         RaptorNetwork network,
@@ -61,6 +68,19 @@ public final class JourneyPlanner {
         WalkingNetwork walking,
         WalkingProperties settings
     ) {
+        this(feeds, network, transfers, walking, settings, StationEntrances.none());
+    }
+
+    public JourneyPlanner(
+        TransitFeedCatalog feeds,
+        RaptorNetwork network,
+        RaptorTransferGraph transfers,
+        WalkingNetwork walking,
+        WalkingProperties settings,
+        StationEntrances entrances
+    ) {
+        this.stations = Stations.of(Objects.requireNonNull(network, "network"));
+        this.entrances = Objects.requireNonNull(entrances, "entrances");
         this.feeds = Objects.requireNonNull(feeds, "feeds");
         this.network = Objects.requireNonNull(network, "network");
         this.router = new RaptorRoundRouter(network, Objects.requireNonNull(transfers, "transfers"));
@@ -199,8 +219,15 @@ public final class JourneyPlanner {
     }
 
     /**
-     * Routes walks between a coordinate and nearby served stops, in parallel and
-     * once per distinct stop coordinate. Paths longer than the routed limit are dropped.
+     * Routes walks between a coordinate and nearby served stations, in parallel.
+     *
+     * <p>Candidate platforms are those within the straight-line limit; they are
+     * grouped by station. A station with mapped OSM entrances is reached through
+     * its best entrance (the {@code entrancesRoutedPerStation} nearest to the
+     * coordinate are routed, the shortest wins); otherwise through its platform
+     * coordinates. A coordinate within {@link #AT_STATION_METERS} of a platform or
+     * station point is already at the station: no walk and no entry/exit allowance.
+     * Paths longer than the routed limit are dropped.</p>
      */
     private TreeMap<Integer, Footpath> walkLinks(
         PlanPlace.Coordinate place,
@@ -213,56 +240,88 @@ public final class JourneyPlanner {
         double pathLimit = placeIsOrigin ? settings.getMaxAccessPathMeters() : settings.getMaxEgressPathMeters();
         var placeEndpoint = new WalkEndpoint(place.label(), place.point());
 
-        var stopsByPoint = new LinkedHashMap<GeoPoint, List<StopPoint>>();
+        var platformsByStation = new TreeMap<Integer, List<StopPoint>>();
         for (StopPoint stop : servedStops) {
             if (place.point().straightLineMetersTo(stop.point()) <= straightLimit) {
-                stopsByPoint.computeIfAbsent(stop.point(), ignored -> new ArrayList<>()).add(stop);
+                platformsByStation.computeIfAbsent(stations.stationOf(stop.index()), ignored -> new ArrayList<>())
+                    .add(stop);
             }
         }
-        List<List<StopPoint>> groups = List.copyOf(stopsByPoint.values());
-        List<Optional<Footpath>> paths = groups.parallelStream()
-            .map(group -> {
-                var stopEndpoint = new WalkEndpoint(group.getFirst().id().toString(), group.getFirst().point());
-                return placeIsOrigin
-                    ? streets.route(placeEndpoint, stopEndpoint)
-                    : streets.route(stopEndpoint, placeEndpoint);
-            })
-            .toList();
 
         var links = new TreeMap<Integer, Footpath>();
+        var targets = new ArrayList<Target>();
+        for (var entry : platformsByStation.entrySet()) {
+            int station = entry.getKey();
+            List<StopPoint> platforms = entry.getValue();
+            boolean atStation = place.point().straightLineMetersTo(stations.stationPoint(station)) <= AT_STATION_METERS
+                || platforms.stream().anyMatch(stop -> place.point().straightLineMetersTo(stop.point()) <= AT_STATION_METERS);
+            if (atStation) {
+                Footpath here = new Footpath(0, FootpathSource.GRAPHHOPPER, List.of(place.point()), 0, 0);
+                platforms.forEach(stop -> links.put(stop.index(), here));
+                continue;
+            }
+            List<StationEntrance> doors = entrances.nearestTo(station, place.point(), settings.getEntrancesRoutedPerStation());
+            if (doors.isEmpty()) {
+                var byPoint = new LinkedHashMap<GeoPoint, List<StopPoint>>();
+                platforms.forEach(stop -> byPoint.computeIfAbsent(stop.point(), ignored -> new ArrayList<>()).add(stop));
+                byPoint.forEach((point, stops) -> targets.add(new Target(
+                    station, new WalkEndpoint(stops.getFirst().id().toString(), point), null, stops
+                )));
+            } else {
+                doors.forEach(door -> targets.add(new Target(station, door.endpoint(), door, platforms)));
+            }
+        }
+
+        List<Optional<Footpath>> paths = targets.parallelStream()
+            .map(target -> placeIsOrigin
+                ? streets.route(placeEndpoint, target.endpoint())
+                : streets.route(target.endpoint(), placeEndpoint))
+            .toList();
+
+        var best = new TreeMap<Integer, Footpath>();
+        var bestPlatforms = new TreeMap<Integer, List<StopPoint>>();
         double warnAt = settings.getSnapWarningMeters();
-        for (int index = 0; index < groups.size(); index++) {
+        for (int index = 0; index < targets.size(); index++) {
+            Target target = targets.get(index);
             Optional<Footpath> path = paths.get(index).filter(found -> found.meters() <= pathLimit);
             if (path.isEmpty()) {
                 continue;
             }
             Footpath footpath = path.get();
             double placeSnap = placeIsOrigin ? footpath.fromSnapMeters() : footpath.toSnapMeters();
-            double stopSnap = placeIsOrigin ? footpath.toSnapMeters() : footpath.fromSnapMeters();
+            double stationSnap = placeIsOrigin ? footpath.toSnapMeters() : footpath.fromSnapMeters();
             if (placeSnap > warnAt) {
                 warnings.putIfAbsent(place.label(), new SnapWarning(place.label(), placeSnap));
             }
-            for (StopPoint stop : groups.get(index)) {
-                if (stopSnap > warnAt) {
-                    warnings.putIfAbsent(stop.id().toString(), new SnapWarning(stop.id().toString(), stopSnap));
+            if (stationSnap > warnAt) {
+                warnings.putIfAbsent(target.endpoint().key(), new SnapWarning(target.endpoint().key(), stationSnap));
+            }
+            if (target.entrance() != null) {
+                footpath = footpath.withEntrance(target.entrance());
+            }
+            Footpath current = best.get(target.station());
+            boolean platformFallback = target.entrance() == null;
+            if (platformFallback) {
+                // Each distinct platform coordinate is its own candidate; keep every one.
+                for (StopPoint stop : target.platforms()) {
+                    links.put(stop.index(), withStationAllowance(footpath));
                 }
-                links.put(stop.index(), withStationAllowance(footpath));
+            } else if (current == null || footpath.meters() < current.meters()) {
+                best.put(target.station(), footpath);
+                bestPlatforms.put(target.station(), target.platforms());
             }
         }
+        best.forEach((station, footpath) -> bestPlatforms.get(station)
+            .forEach(stop -> links.put(stop.index(), withStationAllowance(footpath))));
         return links;
     }
 
-    /**
-     * Adds the provisional station entry/exit allowance to a street walk into or out
-     * of a station. A routed length under {@link #AT_STATION_METERS} means the
-     * endpoint is the station itself (no street walk), so there is nothing to enter
-     * or leave and no allowance is added.
-     */
+    /** Adds the provisional station entry/exit allowance to a street walk into or out of a station. */
     private Footpath withStationAllowance(Footpath footpath) {
-        return footpath.meters() < AT_STATION_METERS
-            ? footpath
-            : footpath.withFixedSeconds(settings.getStationEntryExitSeconds());
+        return footpath.withFixedSeconds(settings.getStationEntryExitSeconds());
     }
+
+    private record Target(int station, WalkEndpoint endpoint, StationEntrance entrance, List<StopPoint> platforms) {}
 
     private record StopPoint(int index, FeedScopedId id, GeoPoint point) {}
 }

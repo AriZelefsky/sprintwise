@@ -40,6 +40,7 @@ public record JourneyLegDebugResponse(
     Double distanceMeters,
     Integer durationSeconds,
     Integer stationAllowanceSeconds,
+    String entrance,
     String distanceSource,
     Instant departureTime,
     Instant arrivalTime,
@@ -70,7 +71,7 @@ public record JourneyLegDebugResponse(
             leg.alightingStopPosition(),
             leg.scheduledDepartureSeconds(),
             leg.scheduledArrivalSeconds(),
-            null, null, null, null, null, null, null, null,
+            null, null, null, null, null, null, null, null, null,
             leg.departureInstant(),
             leg.arrivalInstant(),
             null
@@ -94,11 +95,20 @@ public record JourneyLegDebugResponse(
             Math.round(leg.meters() * 10) / 10.0,
             leg.durationSeconds(),
             leg.footpath() == null || leg.footpath().fixedSeconds() == 0 ? null : leg.footpath().fixedSeconds(),
+            entranceLabel(leg),
             leg.footpath() == null ? null : leg.footpath().source().name(),
             leg.departureInstant(),
             leg.arrivalInstant(),
             points
         );
+    }
+
+    private static String entranceLabel(RaptorWalkLeg leg) {
+        if (leg.footpath() == null || leg.footpath().entrance() == null) {
+            return null;
+        }
+        var entrance = leg.footpath().entrance();
+        return entrance.name() == null ? "OSM node " + entrance.osmNodeId() : entrance.name();
     }
 
     private static String stopName(TransitFeedCatalog names, FeedScopedId stopId) {

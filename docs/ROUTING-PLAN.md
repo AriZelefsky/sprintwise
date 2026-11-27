@@ -16,7 +16,7 @@ Build incrementally. Each phase must compile, run, and pass its own checks befor
 | 1 | GTFS loading, validation, calendars, timetable index | Done |
 | 2 | Transit-only RAPTOR between exact stops | Done |
 | **3** | **Door-to-door, time-only: GraphHopper walks + station/cross-feed transfers** | **Done 2026-11-26**: all 10 NYC goldens route; none later than OTP |
-| 4 | Realism and performance hardening of time-only search | **In progress**: 4.1 done (22 NYC plus 10 personal golden trips; 4 personal trips are known failures awaiting 4.3/4.4); 4.2 done (station snap report; found an OSM coverage gap) |
+| 4 | Realism and performance hardening of time-only search | **In progress**: 4.1 done (22 NYC plus 10 personal golden trips; 4 personal trips are known failures awaiting 4.3/4.4); 4.2 done (station snap report; found an OSM coverage gap); 4.3 done (walks use OSM station entrances; only PER-04 still fails) |
 | 5 | Multi-criteria McRAPTOR (several itineraries) | |
 | 6 | Sprint dimension in search (partial sprints) | |
 | 7 | Sprint payoff policy and no-sprint baseline from our own engine | |
@@ -283,7 +283,14 @@ Each door-to-door query takes about 50–180 ms on a laptop. Server startup with
 - **Personal-experience goldens (PER-01 to PER-10).** Lawrence Woodmere Academy ↔ Yeshiva University, PwC (300 Madison Ave) ↔ Gourmet Glatt Woodmere, and Yeshiva University → 1 New York Plaza. **PER-04, PER-06, PER-07, and PER-08 are deliberate known failures:** they are later than cautious OTP, and by owner decision they get no exception. Phase 4.3/4.4 is done only when they pass. Two verified causes:
   - the 60 s station allowance applies even at open-air LIRR platforms; at Woodmere it makes PER-07 miss the 07:22 train;
   - GraphHopper joins the Woodmere LIRR stop to a street about 100 m further than OTP's platform link.
-- **Station entrances.** Snap access and egress to OSM `railway=subway_entrance` / `public_transport=entrance` nodes near each station instead of the station centroid. Assign each entrance to the stations it serves. Fall back to the centroid and log it.
+- **4.3 Station entrances: done 2026-11-27.** General rules, applied to every station and every request (nothing is tuned per station or per test):
+  - **Reading.** At startup SprintWise reads every OSM `railway=subway_entrance`, `railway=train_station_entrance`, and `public_transport=entrance` node from the frozen extract: 2,891 nodes, about 1 s, cached in `data/station-entrances.csv`.
+  - **Matching.** Each entrance goes to its **nearest station only**, within 150 m. On the frozen snapshot 2,591 are matched and 583 of 622 stations have entrances. Matching is by location because OSM tags the Grand Central Madison and Penn LIRR entrances as subway entrances.
+  - **Access and egress.** Walks go to the station's best entrance: the 3 nearest the endpoint are routed and the shortest wins, plus the station allowance. Stations without entrances fall back to their platform point.
+  - **Street transfers between stations** go entrance to entrance (the two entrances facing the other station on each side), plus 2 × allowance.
+  - **"At the station" is unchanged.** An endpoint within 1 m of a station's point is already at the station: no walk and no allowance.
+  - **A bug found and fixed while doing it.** Sharing entrances between stations within 25 m of each other gave separate stations a common entrance, so Chambers St A/C/E → 1/2/3 and Penn LIRR → 34 St-Penn became 0 m transfers. Fixed by matching each entrance to its nearest station only, and by never routing a transfer from an entrance to itself.
+  - **Golden effect.** PER-06, PER-07, and PER-08 now pass the strict rule. PER-07 catches the 07:22 at Woodmere: its walk dropped from 530 m to 382 m via Woodmere's mapped entrance, and it arrives 08:17:44 instead of 08:41:35. **PER-04 still fails, by 18 s,** solely because of the 60 s exit allowance at Woodmere's open-air platform (4.4). Fourteen reviewed results changed; each new allowance has a verified reason (Penn concourse, Chambers street change, South Ferry's deep exit, Grand Central Madison).
 - **Policy calibration.** Replace the provisional constants with measured definitions: `stationEntryExitSeconds` (60 s, ideally per station or entrance and by depth), `minimumTransferSeconds` (30 s; to become the comfortable threshold that only marks a connection as rushed, while the 10 s rush minimum is the enforced limit), `defaultSameStopReboardSeconds` (60 s, which should know when one GTFS stop spans several platforms or levels), `defaultInStationTransferSeconds` (120 s), and the 500 m / 800 m street-transfer limits. Check them against MTA published times and the goldens. Decide whether sprint may shorten GTFS-derived transfer edges and station entry/exit, and by how much.
 - **Performance.**
   - Target pruning (stop expanding labels that cannot beat the best destination arrival).
@@ -454,6 +461,9 @@ Implemented ones are under `sprintwise.walking.*` in `application.yml` / `Walkin
 | `minimumTransferSeconds` | 30 | Implemented, provisional | Floor on every non-timed change of vehicle (becomes the comfortable threshold that marks a rush) |
 | `rushTransferSeconds` | 10 (planned) | Phase 6–8 | Enforced minimum per change of vehicle; below `minimumTransferSeconds` the connection is marked as rushed |
 | `rushStationEntryExitSeconds` | 10 (planned) | Phase 6–8 | Enforced minimum per station end; below `stationEntryExitSeconds` the entry/exit is marked as rushed |
+| `useStationEntrances` / `entranceCachePath` | `true` / `../data/station-entrances.csv` | Implemented | Route walks via OSM station entrances; derived cache |
+| `maxEntranceDistanceMeters` / `entranceTieMarginMeters` | 150 / 0 | Implemented | Entrance → nearest station matching (margin 0 = nearest only) |
+| `entrancesRoutedPerStation` | 3 | Implemented | Entrances routed per station for access/egress |
 | `snapWarningMeters` | 50 | Implemented | Snap-distance warnings |
 | `maxRounds` | 4 (`/debug/raptor`), 6 (`/debug/plan`), max 8 | Implemented | Boarding cap |
 | `vSprint` / `maxSprintSecondsPerTrip` | | Phase 6 | Sprint speed and budget |

@@ -956,6 +956,21 @@ curl -s -X POST localhost:8081/debug/plan -H 'Content-Type: application/json' -d
   stops; 503 when a coordinate request finds walking unavailable or a feed is
   unavailable.
 
+### Station entrances (Phase 4.3)
+
+`OsmEntranceReader` reads OSM entrance nodes (`railway=subway_entrance`,
+`railway=train_station_entrance`, `public_transport=entrance`) from the frozen
+extract once, caching them in `data/station-entrances.csv`, which is rebuilt if
+the OSM file changes. `StationEntrances` assigns each entrance to its nearest
+station within 150 m (`Stations` groups served platforms by parent station).
+
+- `JourneyPlanner` routes access and egress walks to the 3 entrances nearest
+  the endpoint and keeps the shortest, recording the entrance on the `Footpath`
+  (shown as `entrance` in `/debug/plan` walk legs).
+- `TransferGraphBuilder` routes street transfers entrance to entrance and never
+  from an entrance to itself.
+- Stations without entrances fall back to their platform or station point.
+
 ### Station snap report (Phase 4.2)
 
 `StationSnapReport` measures, once at startup, how far each served station's
@@ -970,7 +985,7 @@ there is no street graph.
 | Check | Command | Result |
 |---|---|---|
 | Unit and synthetic suite | `mvn test` | 127 tests, including `SyntheticDoorToDoorGoldenTest`, `RaptorWalkingRoundRouterTest`, `TransferGraphBuilderTest`, `TransferRuleLoadingTest`, `PlanDebugControllerTest`, and the startup-path regression `RelativeFeedPathBindingTest` |
-| Frozen NYC and personal goldens, door to door | `mvn verify -Preal-door-to-door` | NYC 22/22 and personal 6/10 pass all four checks; PER-04/06/07/08 are known failures (later than cautious OTP; see `docs/golden-queries.md` §3). For the passing cases the checks are: reachable, never later than cautious OTP, within the minimal-OTP band or a reviewed allowance, and matching `sprintwise-real-expected.json`. A deliberately broken copy of the golden files fails as expected |
+| Frozen NYC and personal goldens, door to door | `mvn verify -Preal-door-to-door` | NYC 22/22 and personal 9/10 pass all four checks; PER-04 is the one known failure, 18 s late because of the Woodmere exit allowance (later than cautious OTP; see `docs/golden-queries.md` §3). For the passing cases the checks are: reachable, never later than cautious OTP, within the minimal-OTP band or a reviewed allowance, and matching `sprintwise-real-expected.json`. A deliberately broken copy of the golden files fails as expected |
 | Existing real-feed profiles | `mvn verify -P<profile>` for all six earlier profiles | All pass unchanged |
 
 ## A concrete row from file to JSON

@@ -62,6 +62,22 @@ public final class WalkingProperties {
      */
     private int minimumTransferSeconds = 30;
 
+    /** Phase 4.3: route walks to OSM station entrances instead of station/platform points. */
+    private boolean useStationEntrances = true;
+    /** Derived cache of entrances read from {@link #osmPath}; rebuilt when the OSM file changes. */
+    private Path entranceCachePath = Path.of("../data/station-entrances.csv");
+    /** An entrance belongs to its nearest station within this straight-line distance. */
+    private double maxEntranceDistanceMeters = 150;
+    /**
+     * ...and to any other station within this margin of that nearest distance. Default 0
+     * (nearest only): sharing gave separate stations a common entrance (Chambers St A/C/E
+     * and 1/2/3, Penn LIRR and 34 St-Penn) and so 0 m street transfers between them.
+     * Real complexes are already linked by published GTFS transfers.
+     */
+    private double entranceTieMarginMeters = 0;
+    /** Access/egress routes this many of a station's entrances nearest the endpoint and keeps the shortest. */
+    private int entrancesRoutedPerStation = 3;
+
     /** Snaps farther than this from the street graph are reported as warnings. */
     private double snapWarningMeters = 50;
     private int footpathCacheEntries = 200_000;
@@ -192,6 +208,46 @@ public final class WalkingProperties {
 
     public void setMinimumTransferSeconds(int minimumTransferSeconds) {
         this.minimumTransferSeconds = minimumTransferSeconds;
+    }
+
+    public boolean isUseStationEntrances() {
+        return useStationEntrances;
+    }
+
+    public void setUseStationEntrances(boolean useStationEntrances) {
+        this.useStationEntrances = useStationEntrances;
+    }
+
+    public Path getEntranceCachePath() {
+        return entranceCachePath;
+    }
+
+    public void setEntranceCachePath(Path entranceCachePath) {
+        this.entranceCachePath = entranceCachePath;
+    }
+
+    public double getMaxEntranceDistanceMeters() {
+        return maxEntranceDistanceMeters;
+    }
+
+    public void setMaxEntranceDistanceMeters(double maxEntranceDistanceMeters) {
+        this.maxEntranceDistanceMeters = maxEntranceDistanceMeters;
+    }
+
+    public double getEntranceTieMarginMeters() {
+        return entranceTieMarginMeters;
+    }
+
+    public void setEntranceTieMarginMeters(double entranceTieMarginMeters) {
+        this.entranceTieMarginMeters = entranceTieMarginMeters;
+    }
+
+    public int getEntrancesRoutedPerStation() {
+        return entrancesRoutedPerStation;
+    }
+
+    public void setEntrancesRoutedPerStation(int entrancesRoutedPerStation) {
+        this.entrancesRoutedPerStation = entrancesRoutedPerStation;
     }
 
     public double getSnapWarningMeters() {

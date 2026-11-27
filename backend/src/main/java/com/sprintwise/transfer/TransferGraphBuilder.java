@@ -141,10 +141,24 @@ public final class TransferGraphBuilder {
 
     /** @param router empty when walking is disabled: only GTFS and in-station defaults apply. */
     public RaptorTransferGraph build(RaptorNetwork network, Optional<FootpathRouter> router) {
-        Objects.requireNonNull(network, "network");
+        return build(Stations.of(Objects.requireNonNull(network, "network")), router, StationEntrances.none());
+    }
+
+    /**
+     * @param entrances street transfers between stations route entrance to entrance
+     *     where both stations have mapped entrances (Phase 4.3), otherwise from the
+     *     station points
+     */
+    public RaptorTransferGraph build(
+        Stations stations,
+        Optional<FootpathRouter> router,
+        StationEntrances entrances
+    ) {
+        Objects.requireNonNull(stations, "stations");
         Objects.requireNonNull(router, "router");
+        Objects.requireNonNull(entrances, "entrances");
+        RaptorNetwork network = stations.network();
         Instant started = Instant.now();
-        var stations = Stations.of(network);
         var builder = RaptorTransferGraph.builder(network.stops().size())
             .minimumTransferSeconds(minimumTransferSeconds);
         double defaultReboardMeters = defaultSameStopReboardSeconds * referenceSpeedMetersPerSecond;
@@ -184,7 +198,7 @@ public final class TransferGraphBuilder {
         });
 
         int inStation = addInStationTransfers(stations, builder, ruled, forbidden, router);
-        int street = addStreetTransfers(stations, builder, ruledStationPairs, forbidden, router);
+        int street = addStreetTransfers(stations, entrances, builder, ruledStationPairs, forbidden, router);
 
         RaptorTransferGraph graph = builder.build();
         LOG.info(
@@ -292,6 +306,7 @@ public final class TransferGraphBuilder {
 
     private int addStreetTransfers(
         Stations stations,
+        StationEntrances entrances,
         RaptorTransferGraph.Builder builder,
         Set<Long> ruledStationPairs,
         Set<Long> forbidden,
@@ -318,10 +333,7 @@ public final class TransferGraphBuilder {
 
         FootpathRouter streets = router.orElseThrow();
         List<Optional<Footpath>> paths = candidates.parallelStream()
-            .map(c -> streets.route(
-                stations.stationEndpoint((int) c[0]),
-                stations.stationEndpoint((int) c[1])
-            ))
+            .map(c -> shortestStreetPath(stations, entrances, streets, (int) c[0], (int) c[1]))
             .toList();
 
         int added = 0;
@@ -358,6 +370,47 @@ public final class TransferGraphBuilder {
         return added;
     }
 
+    /** Entrance to entrance where mapped (the two nearest the other station on each side), else station points. */
+    private static Optional<Footpath> shortestStreetPath(
+        Stations stations,
+        StationEntrances entrances,
+        FootpathRouter streets,
+        int x,
+        int y
+    ) {
+        List<WalkEndpoint> fromX = streetEnds(stations, entrances, x, stations.stationPoint(y));
+        List<WalkEndpoint> toY = streetEnds(stations, entrances, y, stations.stationPoint(x));
+        Optional<Footpath> best = Optional.empty();
+        for (WalkEndpoint a : fromX) {
+            for (WalkEndpoint b : toY) {
+                if (a.key().equals(b.key())) {
+                    continue; // one entrance cannot be both the exit and the entry of a street transfer
+                }
+                Optional<Footpath> path = streets.route(a, b);
+                if (path.isPresent() && (best.isEmpty() || path.get().meters() < best.get().meters())) {
+                    best = path;
+                }
+            }
+        }
+        if (best.isEmpty() && fromX.stream().anyMatch(a -> toY.stream().anyMatch(b -> a.key().equals(b.key())))) {
+            // The stations only share one entrance: route between their points instead.
+            best = streets.route(stations.stationEndpoint(x), stations.stationEndpoint(y));
+        }
+        return best;
+    }
+
+    private static List<WalkEndpoint> streetEnds(
+        Stations stations,
+        StationEntrances entrances,
+        int station,
+        GeoPoint toward
+    ) {
+        List<WalkEndpoint> ends = entrances.nearestTo(station, toward, 2).stream()
+            .map(com.sprintwise.walking.StationEntrance::endpoint)
+            .toList();
+        return ends.isEmpty() ? List.of(stations.stationEndpoint(station)) : ends;
+    }
+
     private static boolean hasConstrainingRule(RuleChoice choice) {
         return choice != null && choice.rule().type() != TransferType.RECOMMENDED;
     }
@@ -384,78 +437,6 @@ public final class TransferGraphBuilder {
                 return candidate;
             }
             return candidate.meters > current.meters ? candidate : current;
-        }
-    }
-
-    /**
-     * Boardable platforms grouped by station: a stop's parent station when it has
-     * one in the network, otherwise the stop itself (every LIRR stop, for example).
-     */
-    static final class Stations {
-
-        private final RaptorNetwork network;
-        private final int[] stationOfStop;
-        private final TreeMap<Integer, List<Integer>> platformsByStation;
-        private final Map<Integer, List<Integer>> childrenByParent;
-
-        private Stations(RaptorNetwork network) {
-            this.network = network;
-            int count = network.stops().size();
-            this.stationOfStop = new int[count];
-            this.platformsByStation = new TreeMap<>();
-            this.childrenByParent = new HashMap<>();
-            for (int index = 0; index < count; index++) {
-                stationOfStop[index] = index;
-                if (!network.isServed(index)) {
-                    continue;
-                }
-                Stop stop = network.stop(index);
-                int station = index;
-                FeedScopedId parentId = stop.parentStationId();
-                if (parentId != null) {
-                    OptionalInt parent = network.stopIndex(parentId);
-                    if (parent.isPresent()) {
-                        station = parent.getAsInt();
-                        childrenByParent.computeIfAbsent(station, ignored -> new ArrayList<>()).add(index);
-                    }
-                }
-                stationOfStop[index] = station;
-                platformsByStation.computeIfAbsent(station, ignored -> new ArrayList<>()).add(index);
-            }
-        }
-
-        static Stations of(RaptorNetwork network) {
-            return new Stations(network);
-        }
-
-        int stationOf(int stopIndex) {
-            return stationOfStop[stopIndex];
-        }
-
-        TreeMap<Integer, List<Integer>> platformsByStation() {
-            return platformsByStation;
-        }
-
-        /** A boardable stop is itself; a parent station expands to its boardable children. */
-        List<Integer> boardableStopsFor(int stopIndex) {
-            if (network.isServed(stopIndex)) {
-                return List.of(stopIndex);
-            }
-            return childrenByParent.getOrDefault(stopIndex, List.of());
-        }
-
-        GeoPoint stationPoint(int stationIndex) {
-            Stop station = network.stop(stationIndex);
-            return new GeoPoint(station.latitude(), station.longitude());
-        }
-
-        WalkEndpoint stationEndpoint(int stationIndex) {
-            return new WalkEndpoint(network.stop(stationIndex).id().toString(), stationPoint(stationIndex));
-        }
-
-        WalkEndpoint platformEndpoint(int stopIndex) {
-            Stop stop = network.stop(stopIndex);
-            return new WalkEndpoint(stop.id().toString(), new GeoPoint(stop.latitude(), stop.longitude()));
         }
     }
 }

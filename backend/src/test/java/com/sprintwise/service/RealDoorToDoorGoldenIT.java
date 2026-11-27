@@ -15,10 +15,13 @@ import com.sprintwise.raptor.RaptorNetworkBuilder;
 import com.sprintwise.raptor.RaptorTransferGraph;
 import com.sprintwise.raptor.RaptorTransitLeg;
 import com.sprintwise.raptor.RaptorWalkLeg;
+import com.sprintwise.transfer.StationEntrances;
+import com.sprintwise.transfer.Stations;
 import com.sprintwise.transfer.TransferGraphBuilder;
 import com.sprintwise.walking.CachingFootpathRouter;
 import com.sprintwise.walking.GeoPoint;
 import com.sprintwise.walking.GraphHopperFootpathRouter;
+import com.sprintwise.walking.OsmEntranceReader;
 import com.sprintwise.walking.WalkingNetwork;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -96,9 +99,17 @@ class RealDoorToDoorGoldenIT {
         System.out.printf("GraphHopper ready in %d s%n", Duration.between(started, Instant.now()).toSeconds());
 
         var walking = new WalkingProperties();
+        Stations stations = Stations.of(network);
+        // Same derived cache location as the application default (data/station-entrances.csv).
+        StationEntrances entrances = StationEntrances.assign(
+            stations,
+            OsmEntranceReader.read(osm, osm.toAbsolutePath().getParent().resolve("station-entrances.csv")),
+            walking.getMaxEntranceDistanceMeters(),
+            walking.getEntranceTieMarginMeters()
+        );
         RaptorTransferGraph transfers = new TransferGraphBuilder(TransferGraphBuilder.Settings.from(walking))
-            .build(network, Optional.of(router));
-        planner = new JourneyPlanner(catalog, network, transfers, WalkingNetwork.available(router), walking);
+            .build(stations, Optional.of(router), entrances);
+        planner = new JourneyPlanner(catalog, network, transfers, WalkingNetwork.available(router), walking, entrances);
     }
 
     @AfterAll

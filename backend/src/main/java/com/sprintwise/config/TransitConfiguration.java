@@ -9,9 +9,12 @@ import com.sprintwise.raptor.RaptorTransferGraph;
 import com.sprintwise.service.JourneyPlanner;
 import com.sprintwise.service.RaptorRoutingService;
 import com.sprintwise.service.TransitFeedCatalog;
+import com.sprintwise.transfer.StationEntrances;
+import com.sprintwise.transfer.Stations;
 import com.sprintwise.transfer.TransferGraphBuilder;
 import com.sprintwise.walking.CachingFootpathRouter;
 import com.sprintwise.walking.GraphHopperFootpathRouter;
+import com.sprintwise.walking.OsmEntranceReader;
 import com.sprintwise.walking.WalkingNetwork;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -92,13 +95,46 @@ public class TransitConfiguration {
     }
 
     @Bean
-    RaptorTransferGraph raptorTransferGraph(
-        RaptorNetwork network,
+    Stations stations(RaptorNetwork network) {
+        return Stations.of(network);
+    }
+
+    /**
+     * Phase 4.3: OSM station entrances assigned to stations. Empty (walks use
+     * station/platform points) when walking or entrances are disabled, or the OSM
+     * extract cannot be read.
+     */
+    @Bean
+    StationEntrances stationEntrances(
+        Stations stations,
         WalkingNetwork walkingNetwork,
         WalkingProperties walking
     ) {
+        if (!walkingNetwork.isAvailable() || !walking.isUseStationEntrances()) {
+            return StationEntrances.none();
+        }
+        try {
+            return StationEntrances.assign(
+                stations,
+                OsmEntranceReader.read(walking.getOsmPath(), walking.getEntranceCachePath()),
+                walking.getMaxEntranceDistanceMeters(),
+                walking.getEntranceTieMarginMeters()
+            );
+        } catch (RuntimeException exception) {
+            LOG.error("Station entrances unavailable; walks use station points: {}", exception.getMessage(), exception);
+            return StationEntrances.none();
+        }
+    }
+
+    @Bean
+    RaptorTransferGraph raptorTransferGraph(
+        Stations stations,
+        WalkingNetwork walkingNetwork,
+        StationEntrances entrances,
+        WalkingProperties walking
+    ) {
         return new TransferGraphBuilder(TransferGraphBuilder.Settings.from(walking))
-            .build(network, walkingNetwork.router());
+            .build(stations, walkingNetwork.router(), entrances);
     }
 
     @Bean
@@ -122,8 +158,9 @@ public class TransitConfiguration {
         RaptorNetwork network,
         RaptorTransferGraph transfers,
         WalkingNetwork walkingNetwork,
-        WalkingProperties walking
+        WalkingProperties walking,
+        StationEntrances entrances
     ) {
-        return new JourneyPlanner(catalog, network, transfers, walkingNetwork, walking);
+        return new JourneyPlanner(catalog, network, transfers, walkingNetwork, walking, entrances);
     }
 }

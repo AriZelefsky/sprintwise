@@ -92,21 +92,11 @@ class SyntheticDoorToDoorGoldenTest {
 
     @Test
     void anEndpointStandingAtTheStationGetsNoEntryOrExitAllowance() {
-        var atStation = FixtureFootpathRouter.of(java.util.Map.of("START|A", 0.0, "C|END", 0.0));
-        var properties = new GtfsProperties();
-        properties.setFeeds(List.of(new FeedProperties("syn", FIXTURE, true)));
-        TransitFeedCatalog catalog = new TransitFeedCatalog(new OneBusAwayGtfsLoader(), properties);
-        RaptorNetwork network = new RaptorNetworkBuilder().build(catalog);
-        var settings = new WalkingProperties();
-        JourneyPlanner planner = new JourneyPlanner(
-            catalog,
-            network,
-            new TransferGraphBuilder(TransferGraphBuilder.Settings.from(settings)).build(network, Optional.empty()),
-            WalkingNetwork.available(atStation),
-            settings
-        );
-
-        Itinerary itinerary = planner.plan(new PlanRequest(START, END, at(2026, 8, 13, 8, 1, 0), 1.0, 4))
+        // Coordinates exactly on stations A and C: already at the station, so no walk and no allowance,
+        // even though the default 60 s station entry/exit allowance is on.
+        var atA = new PlanPlace.Coordinate(new GeoPoint(40.0000, -74.0000), "at A");
+        var atC = new PlanPlace.Coordinate(new GeoPoint(40.0020, -74.0000), "at C");
+        Itinerary itinerary = planner(true, 60).plan(new PlanRequest(atA, atC, at(2026, 8, 13, 8, 1, 0), 1.0, 4))
             .itinerary().orElseThrow();
         assertEquals(List.of("ACCESS:0", "EGRESS:0"), walks(itinerary));
         assertEquals(List.of("DIRECT_SLOW"), trips(itinerary));

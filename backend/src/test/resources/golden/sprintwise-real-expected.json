@@ -1,9 +1,9 @@
 {
   "description": "Reviewed SprintWise door-to-door results for the frozen NYC golden queries (no sprint). Change only after reviewing the difference; see docs/golden-queries.md.",
-  "reviewedAt": "2026-11-26",
+  "reviewedAt": "2026-11-27",
   "walkSpeedMetersPerSecond": 1.33,
   "maxRounds": 6,
-  "settings": "Production WalkingProperties defaults: stationEntryExitSeconds 60, minimumTransferSeconds 30, defaultSameStopReboardSeconds 60, defaultInStationTransferSeconds 120, gtfsReferenceSpeedMetersPerSecond 1.33",
+  "settings": "Production WalkingProperties defaults: station entrances on (nearest-only matching within 150 m), stationEntryExitSeconds 60, minimumTransferSeconds 30, defaultSameStopReboardSeconds 60, defaultInStationTransferSeconds 120, gtfsReferenceSpeedMetersPerSecond 1.33",
   "arrivalToleranceSeconds": 60,
   "minimalBandDefaultMargin": {
     "minimumSeconds": 120,
@@ -45,15 +45,15 @@
     },
     {
       "id": "NYC-04",
-      "arrival": "2026-08-13T11:22:00-04:00",
+      "arrival": "2026-08-13T11:19:00-04:00",
       "transitRouteIds": [
         "mta:H",
         "mta:A",
-        "mta:3"
+        "mta:2"
       ],
-      "review": "S to A at Broad Channel (same platform H04N, 4.5 min), A to 3 via the MTA's 180 s Fulton St transfer. Investigated in depth on 2026-11-26.",
-      "minimalBandAllowanceSeconds": 360,
-      "allowanceReason": "Cautious OTP stacks its 2 min slack on the MTA's 180 s Broad Channel rule and misses the 10:22:30 A; minimal OTP catches it but times the Fulton A -> 2/3 transfer at 377 s (MTA publishes 180 s)."
+      "review": "S to A at Broad Channel (same platform H04N, 4.5 min), A to Chambers St, street change between the facing Chambers St A/C/E and 1/2/3 entrances (24 m + 2 x 60 s = 144 s), 2 express to Times Sq. Phase 4.3: before entrances this went via the MTA's Fulton transfer and the 3 (11:22).",
+      "minimalBandAllowanceSeconds": 540,
+      "allowanceReason": "Cautious OTP stacks its 2 min slack on the MTA's 180 s Broad Channel rule and misses the 10:22:30 A; minimal OTP catches it but times the Chambers St A -> 1/2/3 street change at 453 s (SprintWise: 144 s door to door with the provisional allowances) and the Fulton transfer at 377 s."
     },
     {
       "id": "NYC-05",
@@ -110,15 +110,15 @@
     },
     {
       "id": "NYC-11",
-      "arrival": "2026-08-13T09:03:14-04:00",
+      "arrival": "2026-08-13T09:03:37-04:00",
       "transitRouteIds": [
         "lirr:4",
-        "mta:A",
+        "mta:E",
         "mta:L"
       ],
-      "review": "LIRR to Penn, 163 m street walk plus the 2 x 60 s station allowance to the 8 Av A/C/E, A to 14 St, the MTA's 90 s 14 St -> 8 Av transfer, L to Union Sq, 98 m walk.",
+      "review": "LIRR to Penn, entrance-to-entrance change to the 8 Av line (154 s), E to 14 St, the MTA's 90 s 14 St -> 8 Av transfer, L to Union Sq, 104 m walk.",
       "minimalBandAllowanceSeconds": 360,
-      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn A/C/E as a 588 m, 636 s walk (SprintWise: 243 s), so it misses the 08:52 A; it also times 14 St A -> 8 Av L at 404 s against the MTA's 90 s. The true Penn concourse time is uncertain; revisit in Phase 4.3/4.4."
+      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn A/C/E as a 588 m, 636 s walk (SprintWise: 154 s between facing entrances) and times 14 St A/C/E -> 8 Av L at 404 s against the MTA's 90 s. The true Penn concourse time is uncertain; calibrate in Phase 4.4."
     },
     {
       "id": "NYC-12",
@@ -131,13 +131,13 @@
     },
     {
       "id": "NYC-13",
-      "arrival": "2026-08-13T08:52:38-04:00",
+      "arrival": "2026-08-13T08:52:04-04:00",
       "transitRouteIds": [
         "lirr:6",
         "lirr:12",
         "mta:5"
       ],
-      "review": "LIRR to Jamaica, change to the Atlantic Terminal train, 193 m street walk plus station allowance to Atlantic Av-Barclays Ctr, 5 to Borough Hall, 170 m walk. 69 s ahead of minimal OTP (inside the margin)."
+      "review": "LIRR to Jamaica, change to the Atlantic Terminal train, entrance-to-entrance street walk plus station allowance to Atlantic Av-Barclays Ctr, 5 to Borough Hall, short walk. Inside the margin of minimal OTP."
     },
     {
       "id": "NYC-14",
@@ -208,15 +208,15 @@
     },
     {
       "id": "NYC-21",
-      "arrival": "2026-08-13T08:55:30-04:00",
+      "arrival": "2026-08-13T08:54:00-04:00",
       "transitRouteIds": [
         "lirr:10",
         "lirr:4",
-        "mta:A"
+        "mta:E"
       ],
-      "review": "LIRR Mineola to Jamaica, change to the Penn train, 163 m street walk plus 2 x 60 s station allowance to the 8 Av A/C/E, A to 14 St.",
-      "minimalBandAllowanceSeconds": 420,
-      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn A/C/E as a 588 m, 636 s walk (SprintWise: 243 s), so it misses the 08:52 A and takes the 08:58. The true Penn concourse time is uncertain; revisit in Phase 4.3/4.4."
+      "review": "LIRR Mineola to Jamaica, change for Penn, entrance-to-entrance change to the 8 Av line (34 m + 2 x 60 s = 154 s), E to 14 St.",
+      "minimalBandAllowanceSeconds": 540,
+      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn A/C/E as a 588 m, 636 s walk (SprintWise: 154 s between facing entrances), so it misses the earlier 8 Av train. The true Penn concourse time is uncertain; calibrate in Phase 4.4."
     },
     {
       "id": "NYC-22",
@@ -229,103 +229,107 @@
     },
     {
       "id": "PER-01",
-      "arrival": "2026-08-13T09:18:17-04:00",
+      "arrival": "2026-08-13T09:14:26-04:00",
       "transitRouteIds": [
         "lirr:7",
         "lirr:3",
-        "mta:3",
+        "mta:A",
         "mta:1"
       ],
-      "review": "Woodmere LIRR to Jamaica, change for Penn, street walk plus station allowance to the 1/2/3, 3 express to 96 St, 1 local on the same platform (2 min) to 181 St, 581 m walk to YU.",
-      "minimalBandAllowanceSeconds": 420,
-      "allowanceReason": "SprintWise changes 3 -> 1 on the same 96 St platform in 2 min (60 s same-stop rule); OTP applies the MTA's 180 s station-wide 96 St rule (120,120) to the same-platform change, misses that 1, and stays on the local. OTP also takes 612 s for the 584 m from 181 St to YU (181 St is a deep, elevator-served station; SprintWise uses 497 s)."
+      "review": "Woodmere (via its mapped entrance) to Jamaica, change for Penn, entrance-to-entrance change to the 8 Av line (154 s), A, the MTA's transfer to the 1, 1 to 181 St, walk to YU via the 181st Street entrance.",
+      "minimalBandAllowanceSeconds": 660,
+      "allowanceReason": "OTP routes LIRR Penn -> 34 St-Penn as a 588 m, 636 s walk (SprintWise: 154 s between facing entrances), and takes 612 s for the 584 m from 181 St to YU (181 St is a deep, elevator-served station; SprintWise: 476 s)."
     },
     {
       "id": "PER-02",
-      "arrival": "2026-08-13T17:49:47-04:00",
+      "arrival": "2026-08-13T17:49:26-04:00",
       "transitRouteIds": [
         "lirr:7",
         "lirr:1",
         "mta:1"
       ],
-      "review": "Woodmere to Jamaica, change for Penn, street walk plus station allowance to the 1, 1 to 181 St, 581 m walk to YU. 115 s ahead of minimal OTP (inside the margin)."
+      "review": "Woodmere to Jamaica, change for Penn, street walk plus station allowance to the 1, 1 to 181 St, walk to YU via the 181st Street entrance. Inside the margin of minimal OTP."
     },
     {
       "id": "PER-03",
-      "arrival": "2026-08-13T18:48:27-04:00",
+      "arrival": "2026-08-13T18:46:36-04:00",
       "transitRouteIds": [
         "mta:1",
         "mta:GS",
         "lirr:7"
       ],
-      "review": "1 to Times Sq, the MTA's 180 s transfer to the S, S to Grand Central, 531 m street walk plus 2 x 60 s (520 s) to Grand Central Madison, 17:57 direct LIRR to Woodmere, 594 m walk.",
-      "minimalBandAllowanceSeconds": 1200,
-      "allowanceReason": "OTP has no usable link between the Grand Central subway and Grand Central Madison: forced through it, it walks 1,371 m in 1,279 s from Times Sq. SprintWise's 520 s via the S shuttle is unverified for a station this deep; calibrate in Phase 4.3/4.4."
+      "review": "1 to Times Sq, the MTA's 180 s transfer to the S, S to Grand Central, entrance-to-entrance walk plus 2 x 60 s (314 s) to Grand Central Madison, 17:57 direct LIRR to Woodmere, walk via the Woodmere entrance.",
+      "minimalBandAllowanceSeconds": 1320,
+      "allowanceReason": "OTP has no usable link between the Grand Central subway and Grand Central Madison: forced through it, it walks 1,371 m in 1,279 s from Times Sq. SprintWise's 314 s via the S shuttle is unverified for a station this deep; calibrate in Phase 4.4."
     },
     {
       "id": "PER-04",
-      "arrival": "2026-08-16T22:32:27-04:00",
+      "arrival": "2026-08-16T22:30:36-04:00",
       "transitRouteIds": [
         "mta:1",
         "mta:GS",
         "lirr:7"
       ],
-      "review": "KNOWN FAILURE (owner decision 2026-11-26: no exception; stays failing until Phase 4.3/4.4): 129 s later than cautious OTP. Same 22:24 LIRR arrival at Woodmere as OTP, but SprintWise's walk to the school is 594 m + 60 s station allowance (507 s) against OTP's 378 s: GraphHopper joins the Woodmere stop coordinate (on the tracks) to a street ~100 m further than OTP's platform link."
+      "review": "KNOWN FAILURE (owner decision 2026-11-26: no exception; stays failing until Phase 4.4): 18 s later than cautious OTP on the same 22:24 LIRR arrival at Woodmere. Since Phase 4.3 the walk to the school goes via Woodmere's mapped entrance (446 m, was 594 m), but 446 m at 1.33 m/s + the provisional 60 s exit allowance (396 s) still exceeds OTP's 378 s. Remaining cause: a 60 s exit allowance at an open-air LIRR platform."
     },
     {
       "id": "PER-05",
-      "arrival": "2026-08-13T19:08:39-04:00",
+      "arrival": "2026-08-13T19:06:48-04:00",
       "transitRouteIds": [
         "lirr:4",
         "lirr:7"
       ],
-      "review": "Walk to Grand Central Madison, LIRR to Jamaica, change for the Far Rockaway branch, Woodmere, 530 m walk. Within the margin of minimal OTP."
+      "review": "Walk to Grand Central Madison via its entrance, LIRR to Jamaica, change for the Far Rockaway branch, Woodmere, walk via the Woodmere entrance. Inside the margin of minimal OTP."
     },
     {
       "id": "PER-06",
-      "arrival": "2026-08-13T22:17:39-04:00",
+      "arrival": "2026-08-13T22:15:48-04:00",
       "transitRouteIds": [
         "lirr:7"
       ],
-      "review": "KNOWN FAILURE (owner decision 2026-11-26: no exception; stays failing until Phase 4.3/4.4): 64 s later than cautious OTP on the same 21:24 Grand Central -> Woodmere train: SprintWise's exit walk is 530 m at 1.33 m/s + 60 s station allowance (459 s) against OTP's 503 m in 395 s."
+      "review": "21:24 Grand Central Madison -> Woodmere direct, walk via the Woodmere entrance (382 m). Passes since Phase 4.3 (it was 64 s later than cautious OTP when walks used the stop coordinate)."
     },
     {
       "id": "PER-07",
-      "arrival": "2026-08-13T08:41:35-04:00",
+      "arrival": "2026-08-13T08:17:44-04:00",
       "transitRouteIds": [
         "lirr:7",
-        "lirr:6"
+        "lirr:8"
       ],
-      "review": "KNOWN FAILURE (owner decision 2026-11-26: no exception; stays failing until Phase 4.3/4.4): 16 min later than cautious OTP: SprintWise's walk to Woodmere LIRR is 530 m + 60 s station allowance (459 s), so it reaches the platform at 07:22:39 and misses the 07:22 train OTP catches (OTP: 503 m in 395 s), then waits for the 07:45."
+      "review": "Walk to Woodmere via its mapped entrance (382 m + 60 s), 07:22 to Jamaica, change for Grand Central Madison, walk to PwC via the LIRR Concourse entrance. Passes since Phase 4.3: before entrances the 530 m walk to the stop coordinate missed the 07:22 by 39 s and arrived 08:41:35."
     },
     {
       "id": "PER-08",
-      "arrival": "2026-08-13T09:45:35-04:00",
+      "arrival": "2026-08-13T09:43:44-04:00",
       "transitRouteIds": [
         "lirr:7",
         "lirr:2"
       ],
-      "review": "KNOWN FAILURE (owner decision 2026-11-26: no exception; stays failing until Phase 4.3/4.4): 3 s later than cautious OTP on the same trains: the 60 s station allowance on the 684 m walk from Grand Central Madison (575 s) slightly exceeds OTP's 572 s."
+      "review": "Walk to Woodmere via its entrance, LIRR to Jamaica, change for Grand Central Madison, walk to PwC via the LIRR Concourse entrance. Passes since Phase 4.3 (it was 3 s later than cautious OTP)."
     },
     {
       "id": "PER-09",
-      "arrival": "2026-08-13T08:27:39-04:00",
+      "arrival": "2026-08-13T08:26:26-04:00",
       "transitRouteIds": [
         "mta:1",
         "mta:3",
         "mta:1"
       ],
-      "review": "181 St, 1 to 96 St, 3 express to Chambers St, 1 to South Ferry, 171 m walk to 1 New York Plaza. Within the margin of minimal OTP."
+      "review": "Walk to 181 St via the 181st Street entrance, 1 to 96 St, 3 express to Chambers St, 1 to South Ferry, 74 m walk via the nearest South Ferry exit to 1 New York Plaza.",
+      "minimalBandAllowanceSeconds": 240,
+      "allowanceReason": "Same South Ferry arrival as minimal OTP (08:24:30); the whole difference is the last walk: OTP takes 266 s for 160 m out of the deep South Ferry station, SprintWise 116 s (74 m via the nearest mapped exit + the provisional 60 s allowance). Calibrate South Ferry's exit time in Phase 4.4."
     },
     {
       "id": "PER-10",
-      "arrival": "2026-08-13T09:27:39-04:00",
+      "arrival": "2026-08-13T09:26:26-04:00",
       "transitRouteIds": [
         "mta:1",
         "mta:2",
         "mta:1"
       ],
-      "review": "191 St, 1 to 96 St, 2 express to 14 St, 1 to South Ferry, 171 m walk to 1 New York Plaza. Within the margin of minimal OTP."
+      "review": "Walk to 191 St, 1 to 96 St, 2 express to 14 St, 1 to South Ferry, 74 m walk via the nearest South Ferry exit to 1 New York Plaza.",
+      "minimalBandAllowanceSeconds": 240,
+      "allowanceReason": "Same reason as PER-09: the whole difference is the last walk out of the deep South Ferry station (OTP 266 s, SprintWise 116 s with the provisional 60 s allowance). Calibrate in Phase 4.4."
     }
   ]
 }

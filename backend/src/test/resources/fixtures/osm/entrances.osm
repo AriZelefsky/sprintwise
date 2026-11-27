@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<osm version="0.6" generator="sprintwise-test">
+  <node id="11" lat="40.0001" lon="-74.0001">
+    <tag k="railway" v="subway_entrance"/>
+    <tag k="name" v="North Stair"/>
+  </node>
+  <node id="12" lat="40.0019" lon="-74.0001">
+    <tag k="railway" v="train_station_entrance"/>
+  </node>
+  <node id="13" lat="40.0005" lon="-74.0004">
+    <tag k="public_transport" v="entrance"/>
+    <tag k="name" v="Plaza, east side"/>
+  </node>
+  <node id="14" lat="40.0003" lon="-74.0003">
+    <tag k="amenity" v="bench"/>
+  </node>
+  <node id="15" lat="40.0003" lon="-74.0002"/>
+</osm>

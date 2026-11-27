@@ -13,6 +13,9 @@ import java.util.Objects;
  * control) added where a street walk enters or leaves a station; see
  * {@code sprintwise.walking.station-entry-exit-seconds}.</p>
  *
+ * <p>{@code entrance} is the station entrance an access or egress walk uses, when
+ * the station has mapped entrances (Phase 4.3); it is display information only.</p>
+ *
  * <p>Snap distances are how far each endpoint was from the street graph. They are
  * reported for diagnostics and are not added to {@link #meters()}: GraphHopper
  * owns the path length.</p>
@@ -23,7 +26,8 @@ public record Footpath(
     List<GeoPoint> geometry,
     double fromSnapMeters,
     double toSnapMeters,
-    int fixedSeconds
+    int fixedSeconds,
+    StationEntrance entrance
 ) {
 
     public Footpath {
@@ -40,6 +44,18 @@ public record Footpath(
         }
     }
 
+    /** A path with no station entrance recorded. */
+    public Footpath(
+        double meters,
+        FootpathSource source,
+        List<GeoPoint> geometry,
+        double fromSnapMeters,
+        double toSnapMeters,
+        int fixedSeconds
+    ) {
+        this(meters, source, geometry, fromSnapMeters, toSnapMeters, fixedSeconds, null);
+    }
+
     /** A path with no fixed (speed-independent) time. */
     public Footpath(
         double meters,
@@ -48,16 +64,20 @@ public record Footpath(
         double fromSnapMeters,
         double toSnapMeters
     ) {
-        this(meters, source, geometry, fromSnapMeters, toSnapMeters, 0);
+        this(meters, source, geometry, fromSnapMeters, toSnapMeters, 0, null);
     }
 
     /** A path with a known length but no geometry or snapping (GTFS-derived or default). */
     public static Footpath synthetic(double meters, FootpathSource source) {
-        return new Footpath(meters, source, List.of(), 0, 0, 0);
+        return new Footpath(meters, source, List.of(), 0, 0, 0, null);
     }
 
     public Footpath withFixedSeconds(int seconds) {
-        return new Footpath(meters, source, geometry, fromSnapMeters, toSnapMeters, seconds);
+        return new Footpath(meters, source, geometry, fromSnapMeters, toSnapMeters, seconds, entrance);
+    }
+
+    public Footpath withEntrance(StationEntrance stationEntrance) {
+        return new Footpath(meters, source, geometry, fromSnapMeters, toSnapMeters, fixedSeconds, stationEntrance);
     }
 
     public Footpath reversed() {
@@ -67,7 +87,8 @@ public record Footpath(
             geometry.reversed(),
             toSnapMeters,
             fromSnapMeters,
-            fixedSeconds
+            fixedSeconds,
+            entrance
         );
     }
 }
